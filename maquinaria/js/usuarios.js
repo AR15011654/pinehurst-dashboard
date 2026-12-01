@@ -184,7 +184,7 @@
     var cuerpo = 'Hola,\n\nYa tienes acceso a la app Pinehurst Maquinaria.\n\n' +
       'Dirección: ' + url + '\nUsuario: ' + usuario + '\nContraseña: ' + clave + '\n\n' +
       'Cómo entrar desde el celular:\n1. Abre la dirección en el navegador.\n2. Toca Iniciar sesión y escribe tu usuario y contraseña.\n' +
-      '3. Agrégala a la pantalla de inicio (Android: menú ⋮ → Agregar a pantalla principal; iPhone: Compartir → Agregar a inicio).\n\n' +
+      '3. Instálala: toca el botón Instalar en la pantalla de inicio de la app (Android: menú ⋮ → Instalar aplicación; iPhone en Safari: Compartir → Agregar a inicio). Desde entonces ábrela con el ícono Maquinaria.\n\n' +
       'No compartas tu contraseña.';
     return 'mailto:' + encodeURIComponent(para || '').replace(/%40/g, '@') +
       '?subject=' + encodeURIComponent(asunto) + '&body=' + encodeURIComponent(cuerpo);

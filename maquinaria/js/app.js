@@ -4,7 +4,7 @@
  */
 (function (root) {
   'use strict';
-  var VERSION = 'v1.2.1';
+  var VERSION = 'v1.2.2';
   var VISTAS = {
     inicio: { titulo: 'Maquinaria', sub: 'Pinehurst MFG' },
     inventario: { titulo: 'Inventario', sub: 'Módulo 2', montar: function (el) { Inventario.montar(el); } },
@@ -163,6 +163,38 @@
     return t.length ? esc(t.join(', ')) : 'ninguno';
   }
 
+  // ===== Instalar como app (PWA) =====
+  var avisoInstalar = null;
+  function esInstalada() { return (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; }
+  function esIOS() { return /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+  function esMovil() { return esIOS() || /android|mobile/i.test(navigator.userAgent); }
+  function pintarInstalar() {
+    var c = $('instalar'); if (!c) return;
+    c.hidden = esInstalada() || !(avisoInstalar || esMovil());
+  }
+  function instruccionesInstalar() {
+    var ios = esIOS();
+    var android = '<div class="inst-grupo' + (!ios ? ' actual' : '') + '"><h4>Android (Chrome)</h4><ol class="pasos-instalar">' +
+      '<li>Toca el menú <b>⋮</b> (arriba a la derecha).</li><li>Elige <b>Instalar aplicación</b> o <b>Agregar a pantalla principal</b>.</li><li>Confirma con <b>Instalar</b>.</li></ol></div>';
+    var iphone = '<div class="inst-grupo' + (ios ? ' actual' : '') + '"><h4>iPhone (Safari)</h4><ol class="pasos-instalar">' +
+      '<li>Abre esta página en <b>Safari</b>.</li><li>Toca <b>Compartir</b> (cuadro con flecha hacia arriba).</li><li>Elige <b>Agregar a inicio</b> y luego <b>Agregar</b>.</li></ol></div>';
+    var d = document.createElement('dialog'); d.className = 'dlg';
+    d.innerHTML = '<h3>Instalar la app</h3><p>Queda un ícono <b>Maquinaria</b> en la pantalla de inicio; se abre a pantalla completa y funciona sin internet.</p>' +
+      (ios ? iphone + android : android + iphone) +
+      '<div class="acciones"><button type="button" class="btn btn-prim" data-a="cerrar">Entendido</button></div>';
+    document.body.appendChild(d); d.addEventListener('close', function () { d.remove(); });
+    d.querySelector('[data-a="cerrar"]').onclick = function () { d.close(); };
+    d.showModal();
+  }
+  function instalar() {
+    if (!avisoInstalar) { instruccionesInstalar(); return; }
+    var ev = avisoInstalar; avisoInstalar = null;
+    ev.prompt();
+    Promise.resolve(ev.userChoice).then(function (r) { if (r && r.outcome === 'dismissed') avisoInstalar = null; pintarInstalar(); }, function () { pintarInstalar(); });
+  }
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); avisoInstalar = e; pintarInstalar(); });
+  window.addEventListener('appinstalled', function () { avisoInstalar = null; pintarInstalar(); toast('App instalada. Ábrela desde el ícono Maquinaria.', 'ok'); });
+
   function iniciar() {
     $('version').textContent = VERSION;
     $('lnk-transfer').href = (root.PINEHURST_CONFIG && PINEHURST_CONFIG.rutaTransfer) || '../medicion-transfer/';
@@ -172,6 +204,7 @@
     window.addEventListener('online', function () { pintarSesion(); pintarCola(); });
     window.addEventListener('offline', function () { pintarSesion(); pintarCola(); });
     $('btn-cola').onclick = abrirCola;
+    $('btn-instalar').onclick = instalar; pintarInstalar();
     Cola.alCambiar(pintarCola);
     Cola.iniciar().then(pintarCola);
     Nube.alCambiar(function () { pintarSesion(); pintarCola(); if (!location.hash || location.hash === '#inicio') refrescarInicio(); });
@@ -184,6 +217,6 @@
     if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});
   }
 
-  root.App = { toast: toast, refrescarInicio: function () { if ($('v-inicio') && !$('v-inicio').hidden) refrescarInicio(); } };
+  root.App = { toast: toast, instalar: instalar, refrescarInicio: function () { if ($('v-inicio') && !$('v-inicio').hidden) refrescarInicio(); } };
   document.addEventListener('DOMContentLoaded', iniciar);
 })(self);
