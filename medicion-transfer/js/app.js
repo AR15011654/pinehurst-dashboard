@@ -1615,7 +1615,7 @@
     $('#l-email').value = general ? g : '';
     $('#l-ayuda').textContent = general
       ? 'Escribe la contraseña general de planta. Solo se pide una vez en este teléfono.'
-      : 'Usuario personal (administrador). Puede editar y eliminar registros.';
+      : 'Escribe tu usuario personal (ej. jlopez) y tu contraseña. El administrador puede además editar y eliminar registros.';
   }
   async function enviarLogin(ev) {
     ev.preventDefault();

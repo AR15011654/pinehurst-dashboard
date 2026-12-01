@@ -94,6 +94,9 @@
 
   async function iniciarSesion(email, clave) {
     var c = config();
+    // Usuario corto (jlopez) → jlopez@pinehurstmfg.com (mismos usuarios que Pinehurst Maquinaria)
+    email = String(email || '').trim().toLowerCase();
+    if (email && email.indexOf('@') < 0) email += '@pinehurstmfg.com';
     if (!configurada()) throw new Error('La base de datos en la nube no está configurada.');
     var r;
     try {
@@ -105,7 +108,8 @@
     var j = await r.json().catch(function () { return {}; });
     if (!r.ok) {
       var m = j.error_description || j.msg || j.message || '';
-      if (/invalid/i.test(m)) m = 'Correo o contraseña incorrectos.';
+      if (/invalid/i.test(m)) m = 'Usuario o contraseña incorrectos.';
+      if (/banned/i.test(m)) m = 'Este usuario está desactivado. Habla con el administrador.';
       throw new Error(m || 'No se pudo iniciar sesión (' + r.status + ').');
     }
     guardarSesion(j);
