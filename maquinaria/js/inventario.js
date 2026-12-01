@@ -261,7 +261,7 @@
 
   function pintar() {
     if (!cont) return;
-    var admin = puede(), jefe = Nube.esAdmin(), f = estado.filtro, r = resumen(), res = filtrar();
+    var admin = puede(), jefe = Nube.esAdmin(), f = estado.filtro, r = resumen(), res = filtrar(), rev = jefe ? revision() : null;
     var estadosOpc = valores('estado'); if (lista().some(function (m) { return !m.estado; })) estadosOpc.push({ v: 'SIN ESTADO', n: lista().filter(function (m) { return !m.estado; }).length });
     var nFiltros = ['tipo', 'estado', 'linea', 'area'].filter(function (k) { return f[k]; }).length + (f.relevo ? 1 : 0);
     cont.innerHTML =
@@ -275,6 +275,7 @@
           '<select id="inv-linea" aria-label="Línea">' + opciones(valores('linea'), f.linea, 'Todas las líneas') + '</select>' +
           '<label class="chk"><input id="inv-relevo" type="checkbox"' + (f.relevo ? ' checked' : '') + '> Solo relevo</label>' +
         '</div></details>' +
+        (jefe && rev.total ? '<button id="inv-revisar" class="aviso-revision" type="button"><b>⚠ Revisar datos</b><span>' + esc(rev.resumen) + '</span></button>' : '') +
         // Actualizar, Importar Excel y Exportar CSV: solo administrador. + Nueva: quien puede usar el inventario.
         (admin || jefe ? '<div class="grupo-btn' + (jefe ? '' : ' grupo-btn-uno') + '">' +
           (jefe ? '<button id="inv-sync" class="btn" type="button"' + (estado.cargando ? ' disabled' : '') + '>' + (estado.cargando ? 'Descargando…' : 'Actualizar') + '</button>' : '') +
@@ -317,6 +318,7 @@
     $('inv-relevo').onchange = function (e) { estado.filtro.relevo = e.target.checked; pintar(); };
     if ($('inv-sync')) $('inv-sync').onclick = function () { mant.fecha = null; descargar(); };
     if ($('inv-csv')) $('inv-csv').onclick = exportarCSV;
+    if ($('inv-revisar')) $('inv-revisar').onclick = function () { revisar(); };
     $('inv-scan').onclick = escanearMaquina;
     if ($('inv-mas')) $('inv-mas').onclick = function () { estado.mostrar += PAGINA; pintar(); };
     if ($('inv-nueva')) $('inv-nueva').onclick = function () { editar(null); };
@@ -340,8 +342,7 @@
     var bn = d.querySelector('[data-a="nueva"]');
     if (bn) bn.onclick = function () {
       d.close();
-      var c = r.texto.trim(), esUrl = /gkd\.bz\//i.test(c);
-      editar(null, esUrl ? { asset_id: c } : { qr: c });
+      editar(null, { qr: r.texto.trim() }); // el Asset ID lo asigna el sistema
     };
   }
   function elegir(maquinas, texto) {
@@ -574,6 +575,109 @@
     await consultarMantenimiento([m]);
   }
 
+  // ---------- revisar datos: series y Asset ID ----------
+  // Valores que en el Excel significan "no tiene serie".
+  var SIN_SERIE = /^(N\/?T|N\/?A|S\/?S|S\/?N|SIN ?SERIE|NO ?TIENE|NINGUNA?|X+|-+|0+|\.+|\?+)$/;
+  function claveSerie(s) { return norm(s).replace(/\s+/g, ''); }
+  function serieValida(s) { var k = claveSerie(s); return !!k && !SIN_SERIE.test(k); }
+  function claveAsset(a) { return a ? QR.codigo(a) : ''; }
+  function revision() {
+    var L = lista(), porSerie = {}, porAsset = {}, sinSerie = [], sinAsset = [];
+    L.forEach(function (m) {
+      if (serieValida(m.serie)) (porSerie[claveSerie(m.serie)] = porSerie[claveSerie(m.serie)] || []).push(m); else sinSerie.push(m);
+      var a = claveAsset(m.asset_id);
+      if (a) (porAsset[a] = porAsset[a] || []).push(m); else if (!m._pendiente) sinAsset.push(m);
+    });
+    var grupos = function (o) { return Object.keys(o).filter(function (k) { return o[k].length > 1; }).sort().map(function (k) { return { clave: k, maquinas: o[k] }; }); };
+    var r = { seriesRep: grupos(porSerie), sinSerie: sinSerie, assetRep: grupos(porAsset), sinAsset: sinAsset };
+    var n = function (g) { return g.reduce(function (t, x) { return t + x.maquinas.length; }, 0); };
+    r.total = r.seriesRep.length + r.sinSerie.length + r.assetRep.length + r.sinAsset.length;
+    r.resumen = [r.seriesRep.length ? r.seriesRep.length + ' series repetidas (' + n(r.seriesRep) + ' máq.)' : '',
+      r.sinSerie.length ? r.sinSerie.length + ' sin serie' : '',
+      r.assetRep.length ? r.assetRep.length + ' Asset ID repetidos (' + n(r.assetRep) + ' máq.)' : '',
+      r.sinAsset.length ? r.sinAsset.length + ' sin Asset ID' : ''].filter(Boolean).join(' · ');
+    return r;
+  }
+  function problemasDe(m) {
+    var L = lista(), a = claveAsset(m.asset_id), s = serieValida(m.serie) ? claveSerie(m.serie) : '';
+    return {
+      assetRep: !!a && L.some(function (x) { return x.id !== m.id && claveAsset(x.asset_id) === a; }),
+      serieRep: !!s && L.some(function (x) { return x.id !== m.id && serieValida(x.serie) && claveSerie(x.serie) === s; }),
+      sinSerie: !s, sinAsset: !m.asset_id
+    };
+  }
+  async function asignarAsset(m) {
+    if (navigator.onLine === false) throw new Error('Para asignar el Asset ID se necesita internet.');
+    var f = await Nube.api('POST', '/rest/v1/rpc/asignar_asset_id', { p_maquina: m.id });
+    if (!f || !f.id) throw new Error('No se pudo asignar el Asset ID.');
+    var i = cache.filas.findIndex(function (x) { return x.id === f.id; });
+    if (i >= 0) { Object.assign(cache.filas[i], f); m = cache.filas[i]; } else cache.filas.push(f);
+    Object.assign(m, f); guardarCache();
+    return f;
+  }
+
+  var revTab = 'seriesRep';
+  function revisar(tab) {
+    if (tab) revTab = tab;
+    var r = revision();
+    var TABS = [['seriesRep', 'Series repetidas', r.seriesRep.length], ['sinSerie', 'Sin serie', r.sinSerie.length],
+      ['assetRep', 'Asset ID repetidos', r.assetRep.length], ['sinAsset', 'Sin Asset ID', r.sinAsset.length]];
+    if (!r[revTab].length) { var t = TABS.filter(function (x) { return x[2]; })[0]; if (t) revTab = t[0]; }
+    var item = function (m, extra) {
+      return '<li class="rev-item"><button type="button" class="maq" data-editar="' + esc(m.id) + '">' +
+        '<span class="maq-serie">' + esc(serieValida(m.serie) ? m.serie : (m.serie ? m.serie + ' (no válida)' : 'Sin serie')) + '</span>' +
+        '<span class="maq-det">' + esc([m.tipo, m.fabricante, m.modelo].filter(Boolean).join(' · ')) + '</span>' +
+        '<span class="maq-ubi">Asset ID: ' + esc(m.asset_id || '—') + (m.qr ? ' · QR: ' + esc(QR.codigo(m.qr)) : '') + '</span>' +
+        '<span class="maq-ubi">' + esc(textoUbicacion(m)) + '</span>' +
+        '<span class="tag tag-' + claseEstado(m.estado) + '">' + esc(m.estado || 'Sin estado') + '</span></button>' +
+        (extra || '') + '</li>';
+    };
+    var btnAsset = function (m) { return '<button type="button" class="btn btn-bloque" data-asignar="' + esc(m.id) + '">Asignar Asset ID nuevo (PH-…)</button>'; };
+    var cuerpo;
+    if (!r.total) cuerpo = '<p class="vacio">✓ Todo en orden: no hay series ni Asset ID repetidos o vacíos.</p>';
+    else if (revTab === 'seriesRep' || revTab === 'assetRep') {
+      cuerpo = r[revTab].map(function (g) {
+        return '<div class="rev-grupo"><h4>' + (revTab === 'seriesRep' ? 'Serie ' : 'Asset ID ') + esc(g.clave) + ' · ' + g.maquinas.length + ' máquinas</h4>' +
+          '<ul class="lista-maq">' + g.maquinas.map(function (m, i) { return item(m, revTab === 'assetRep' && i > 0 ? btnAsset(m) : ''); }).join('') + '</ul></div>';
+      }).join('') || '<p class="vacio">Nada en esta lista.</p>';
+      if (revTab === 'assetRep' && r.assetRep.length) cuerpo = '<p class="nota">Se deja el Asset ID a la primera máquina de cada grupo; a las demás se les puede asignar uno nuevo.</p>' + cuerpo;
+    } else {
+      cuerpo = (revTab === 'sinAsset' && r.sinAsset.length > 1 ? '<button type="button" class="btn btn-prim btn-bloque" data-a="asignar-todas">Asignar Asset ID a las ' + r.sinAsset.length + '</button>' : '') +
+        (revTab === 'sinSerie' ? '<p class="nota">Incluye series vacías y valores como N/T o SS. Toca una máquina para escribir su serie.</p>' : '') +
+        '<ul class="lista-maq">' + r[revTab].map(function (m) { return item(m, revTab === 'sinAsset' ? btnAsset(m) : ''); }).join('') + '</ul>' || '<p class="vacio">Nada en esta lista.</p>';
+    }
+    var d = dialogo('<div class="dlg-cab"><h3>Revisar datos</h3><p class="nota">' + (r.total ? esc(r.resumen) : 'Sin problemas') + '</p>' +
+      '<div class="rev-tabs" role="tablist">' + TABS.map(function (t) {
+        return '<button type="button" role="tab" class="rev-tab' + (t[0] === revTab ? ' activo' : '') + '" aria-selected="' + (t[0] === revTab) + '" data-tab="' + t[0] + '">' + t[1] + ' <b>' + t[2] + '</b></button>';
+      }).join('') + '</div></div>' +
+      '<div class="rev-cuerpo">' + cuerpo + '</div><p class="alerta" hidden></p>' +
+      '<div class="acciones"><button type="button" class="btn" data-a="cerrar">Cerrar</button></div>', 'dlg-completo');
+    var al = d.querySelector('.alerta');
+    var cerrar = function () { d.close(); d.remove(); };
+    d.querySelector('[data-a="cerrar"]').onclick = function () { cerrar(); pintar(); };
+    d.querySelectorAll('[data-tab]').forEach(function (b) { b.onclick = function () { cerrar(); revisar(b.getAttribute('data-tab')); }; });
+    d.querySelectorAll('[data-editar]').forEach(function (b) {
+      b.onclick = function () { var m = buscarId(b.getAttribute('data-editar')); cerrar(); editar(m, null, function () { revisar(); }); };
+    });
+    d.querySelectorAll('[data-asignar]').forEach(function (b) {
+      b.onclick = async function () {
+        b.disabled = true; b.textContent = 'Asignando…'; al.hidden = true;
+        try { var f = await asignarAsset(buscarId(b.getAttribute('data-asignar'))); toast('Asset ID asignado: ' + f.asset_id, 'ok'); cerrar(); revisar(); }
+        catch (e) { al.hidden = false; al.textContent = msgError(e); b.disabled = false; b.textContent = 'Asignar Asset ID nuevo (PH-…)'; }
+      };
+    });
+    var bt = d.querySelector('[data-a="asignar-todas"]');
+    if (bt) bt.onclick = async function () {
+      if (!confirm('Se asignará un Asset ID nuevo (PH-…) a ' + r.sinAsset.length + ' máquinas. ¿Continuar?')) return;
+      bt.disabled = true; al.hidden = true; var ok = 0;
+      for (var i = 0; i < r.sinAsset.length; i++) {
+        bt.textContent = 'Asignando ' + (i + 1) + ' de ' + r.sinAsset.length + '…';
+        try { await asignarAsset(r.sinAsset[i]); ok++; } catch (e) { al.hidden = false; al.textContent = msgError(e); break; }
+      }
+      toast(ok + ' Asset ID asignados.', ok ? 'ok' : 'mal'); cerrar(); revisar();
+    };
+  }
+
   // ---------- ficha ----------
   async function ficha(id) {
     var m = buscarId(id);
@@ -582,7 +686,9 @@
     var fila = function (k, v) { return '<tr><th>' + esc(ETIQUETAS[k] || k) + '</th><td>' + v + '</td></tr>'; };
     var filas = ['serie', 'tipo', 'grupo', 'fabricante', 'modelo'].map(function (k) { return fila(k, esc(m[k] || '—')); }).join('') +
       fila('area', esc(m.area ? NOMBRE_AREA[m.area] || m.area : '—')) +
-      ['linea', 'estacion', 'estado', 'asset_id', 'qr'].map(function (k) { return fila(k, esc(m[k] || '—')); }).join('') +
+      ['linea', 'estacion', 'estado'].map(function (k) { return fila(k, esc(m[k] || '—')); }).join('') +
+      fila('asset_id', m.asset_id ? esc(m.asset_id) + (problemasDe(m).assetRep ? ' <em class="tag tag-mal">Repetido</em>' : '') : (m._pendiente ? '<i>Se asigna al sincronizar</i>' : '<i>Sin Asset ID</i>')) +
+      fila('qr', esc(m.qr || '—')) +
       (esTransfer(m) ? fila('mesa_montaje', esc(textoMesa(m)) + (m.mesa_montaje === 'DOBLE' && buscarId(m.mesa_pareja) ? ' <button type="button" class="enlace" data-a="pareja">Ver</button>' : '')) : '') +
       fila('es_relevo', m.es_relevo ? 'Sí' : 'No') + fila('maquina_especial', m.maquina_especial ? 'Sí' : 'No') +
       (m.maquina_especial ? fila('especial_operacion', esc(m.especial_operacion || '—')) + fila('especial_estilo', esc(m.especial_estilo || '—')) + fila('especial_linea', esc(m.especial_linea || '—')) : '') +
@@ -635,7 +741,15 @@
     f.querySelectorAll('.error-campo').forEach(function (p) { p.hidden = true; });
   }
 
-  function editar(m, previo) {
+  function htmlAssetFormulario(m, nuevo) {
+    if (nuevo) return '<div class="campo"><label>Asset ID</label><div class="solo-lectura">Se asigna automáticamente al guardar <small>(PH-00001, PH-00002…)</small></div></div>';
+    var p = problemasDe(m);
+    return '<div class="campo"><label>Asset ID</label><div class="solo-lectura" data-asset>' + (m.asset_id ? esc(m.asset_id) : '<i>Sin Asset ID</i>') +
+      (p.assetRep ? ' <em class="tag tag-mal">Repetido</em>' : '') + '</div>' +
+      ((!m.asset_id || p.assetRep) && puede() ? '<button type="button" class="btn btn-bloque" data-a="asignar-asset">Asignar Asset ID nuevo (PH-…)</button>' : '') + '</div>';
+  }
+
+  function editar(m, previo, alTerminar) {
     var nuevo = !m; m = m || Object.assign({ estado: 'ACTIVO', es_relevo: false, maquina_especial: false }, previo || {});
     var campo = function (k, req, extra) {
       return '<div class="campo"><label for="f-' + k + '">' + ETIQUETAS[k] + (req ? ' <b class="req">*</b>' : '') + '</label>' +
@@ -648,7 +762,7 @@
       '<h4>Identificación</h4><div class="rejilla">' +
         campo('serie', false, ' autocapitalize="characters" maxlength="80"') +
         campoEscaner('qr', 'QR', m.qr, ' maxlength="120"') +
-        campoEscaner('asset_id', 'Asset ID', m.asset_id, ' maxlength="120"') +
+        htmlAssetFormulario(m, nuevo) +
       '</div>' +
       '<h4>Máquina</h4><div class="rejilla">' +
         selectLista('tipo', ETIQUETAS.tipo, m.tipo, { req: true, mayus: true }) + selectLista('fabricante', ETIQUETAS.fabricante, m.fabricante, { mayus: true }) +
@@ -676,6 +790,13 @@
       '<p class="alerta" hidden></p>' +
       '<div class="acciones"><button type="submit" class="btn btn-prim">Guardar</button><button type="button" class="btn" data-a="cancelar">Cancelar</button></div></form>', 'dlg-completo');
     var form = d.querySelector('form'), alerta = d.querySelector('.alerta');
+    if (alTerminar) d.addEventListener('close', function () { setTimeout(alTerminar, 0); });
+    var bAsig = form.querySelector('[data-a="asignar-asset"]');
+    if (bAsig) bAsig.onclick = async function () {
+      bAsig.disabled = true;
+      try { var f2 = await asignarAsset(m); form.querySelector('[data-asset]').textContent = f2.asset_id; bAsig.remove(); toast('Asset ID asignado: ' + f2.asset_id, 'ok'); }
+      catch (e) { alerta.hidden = false; alerta.textContent = msgError(e); bAsig.disabled = false; }
+    };
     enlazarListas(form);
     enlazarEscaneres(form);
     form.elements.maquina_especial.onchange = function () { form.querySelector('.grupo-especial').hidden = this.value !== 'si'; };
@@ -686,7 +807,7 @@
       e.preventDefault();
       limpiarErrores(form); alerta.hidden = true;
       var o = {};
-      ['serie', 'tipo', 'fabricante', 'modelo', 'grupo', 'linea', 'estacion', 'asset_id', 'qr', 'notas', 'especial_operacion', 'especial_estilo', 'especial_linea'].forEach(function (k) { o[k] = valorCampo(form, k) || null; });
+      ['serie', 'tipo', 'fabricante', 'modelo', 'grupo', 'linea', 'estacion', 'qr', 'notas', 'especial_operacion', 'especial_estilo', 'especial_linea'].forEach(function (k) { o[k] = valorCampo(form, k) || null; }); // Asset ID: lo asigna el sistema
       var largo = { especial_operacion: 120 }, sobra = ['tipo', 'fabricante', 'modelo', 'grupo', 'linea', 'especial_operacion', 'especial_estilo', 'especial_linea'].filter(function (k) { return o[k] && o[k].length > (largo[k] || 80); })[0];
       if (sobra) return marcarError(form, sobra, 'Máximo ' + (largo[sobra] || 80) + ' caracteres.');
       ['serie', 'tipo', 'fabricante', 'grupo', 'linea', 'estacion', 'especial_linea'].forEach(function (k) { if (o[k]) o[k] = o[k].replace(/\s+/g, ' ').toUpperCase(); });
@@ -696,24 +817,25 @@
       if (!o.maquina_especial) { o.especial_operacion = null; o.especial_estilo = null; o.especial_linea = null; }
       // Validaciones (el servidor también valida área y largos)
       if (!o.tipo) return marcarError(form, 'tipo', 'Selecciona el tipo de máquina (o elige Otro y escríbelo).');
-      if (!o.serie && !o.asset_id && !o.qr) { marcarError(form, 'serie', 'Escribe al menos la serie, el QR o el Asset ID.'); return; }
       if (o.maquina_especial && !o.especial_operacion) return marcarError(form, 'especial_operacion', 'Selecciona la operación (o elige Otro y escríbela).');
       if (o.maquina_especial && !o.especial_linea) return marcarError(form, 'especial_linea', 'Selecciona la línea de la máquina especial.');
-      var dup = lista().filter(function (x) {
-        return x.id !== m.id && ((o.asset_id && x.asset_id && QR.codigo(x.asset_id) === QR.codigo(o.asset_id)) || (o.qr && x.qr && QR.codigo(x.qr) === QR.codigo(o.qr)));
-      });
-      if (dup.length && !confirm('El Asset ID o QR ya lo tiene ' + dup.map(nombreMaq).join(', ') + '. ¿Guardar de todos modos?')) return;
+      // Avisos (no bloquean): serie vacía o repetida, QR repetido.
+      if (!serieValida(o.serie) && !confirm('La máquina queda SIN SERIE' + (o.serie ? ' ("' + o.serie + '" no es una serie válida)' : '') + '. Aparecerá en "Revisar datos". ¿Guardar de todos modos?')) { marcarError(form, 'serie', 'Escribe la serie de la máquina.'); return; }
+      var dupS = serieValida(o.serie) ? lista().filter(function (x) { return x.id !== m.id && serieValida(x.serie) && claveSerie(x.serie) === claveSerie(o.serie); }) : [];
+      if (dupS.length && !confirm('La serie ' + o.serie + ' ya la tiene: ' + dupS.map(function (x) { return nombreMaq(x) + ' (' + (x.asset_id || 'sin Asset ID') + ')'; }).join(', ') + '. ¿Guardar de todos modos?')) { marcarError(form, 'serie', 'Serie repetida.'); return; }
+      var dup = lista().filter(function (x) { return x.id !== m.id && o.qr && x.qr && QR.codigo(x.qr) === QR.codigo(o.qr); });
+      if (dup.length && !confirm('El QR ya lo tiene ' + dup.map(nombreMaq).join(', ') + '. ¿Guardar de todos modos?')) return;
       var btn = form.querySelector('[type="submit"]'); btn.disabled = true; btn.textContent = 'Guardando…';
       try {
         var id = nuevo ? Cola.uuid() : m.id;
-        var reg = await Cola.agregar({ tipo: 'maquina', op: nuevo ? 'crear' : 'editar', objetivo: id, datos: o, descripcion: (nuevo ? 'Nueva máquina ' : 'Cambios en ') + (o.serie || o.qr || o.asset_id) });
+        var reg = await Cola.agregar({ tipo: 'maquina', op: nuevo ? 'crear' : 'editar', objetivo: id, datos: o, descripcion: (nuevo ? 'Nueva máquina ' : 'Cambios en ') + (o.serie || o.qr || m.asset_id || 'sin serie') });
         var fila = buscarId(id);
         if (!fila) { fila = { id: id, extra: {}, creado: new Date().toISOString(), creado_por: Nube.email() }; cache.filas.push(fila); }
         Object.assign(fila, o, { _pendiente: reg.estado === 'sincronizado' ? undefined : reg.estado });
         guardarCache(); d.close(); pintar();
-        toast(reg.estado === 'sincronizado' ? 'Máquina ' + nombreMaq(fila) + ' guardada.' :
+        toast(reg.estado === 'sincronizado' ? 'Máquina ' + nombreMaq(fila) + ' guardada' + (nuevo && fila.asset_id ? ' · Asset ID ' + fila.asset_id : '') + '.' :
           reg.estado === 'error' ? 'Guardada en el celular, pero el servidor la rechazó: ' + reg.error :
-          'Guardada en el celular. Se enviará al volver la conexión.', reg.estado === 'sincronizado' ? 'ok' : reg.estado === 'error' ? 'mal' : 'aviso');
+          'Guardada en el celular. Se enviará al volver la conexión' + (nuevo ? ' y ahí recibirá su Asset ID.' : '.'), reg.estado === 'sincronizado' ? 'ok' : reg.estado === 'error' ? 'mal' : 'aviso');
       } catch (err) {
         alerta.hidden = false; alerta.textContent = 'No se pudo guardar en el celular: ' + err.message;
         btn.disabled = false; btn.textContent = 'Guardar';
