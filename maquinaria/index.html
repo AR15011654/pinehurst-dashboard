@@ -11,6 +11,7 @@
   <meta name="apple-mobile-web-app-title" content="Maquinaria">
   <title>Pinehurst Maquinaria</title>
   <link rel="manifest" href="manifest.webmanifest">
+  <script>try{var t=localStorage.getItem('maquinaria.tema')||'claro';if(t==='auto')t=matchMedia('(prefers-color-scheme: dark)').matches?'oscuro':'claro';document.documentElement.setAttribute('data-tema',t);}catch(e){}</script>
   <link rel="icon" type="image/png" sizes="192x192" href="../medicion-transfer/icons/icon-192.png">
   <link rel="apple-touch-icon" href="../medicion-transfer/icons/apple-touch-icon.png">
   <link rel="stylesheet" href="css/app.css">
@@ -26,6 +27,9 @@
       <p id="subtitulo">Pinehurst MFG</p>
     </div>
     <button id="btn-cola" class="pill pill-cola" type="button" hidden></button>
+    <button id="btn-tema" class="btn-icono btn-tema" type="button" aria-label="Pantalla clara u oscura" title="Pantalla clara u oscura">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+    </button>
     <button id="btn-sesion" class="pill" type="button"></button>
   </header>
 
