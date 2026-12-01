@@ -317,3 +317,26 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 :root[data-tema="oscuro"] .m-usuarios { --c: #7b8796; }
 :root[data-tema="oscuro"] input[type="checkbox"], :root[data-tema="oscuro"] .op-tema input { accent-color: #4aa3e0; }
 @media (max-width: 420px) { .pill { max-width: 34vw; } }
+
+/* ===== v1.3.0 Transfer en la mesa (Individual / Doble) ===== */
+.mesa-opciones { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0; }
+.op-mesa { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 14px 8px; min-height: 92px;
+  border: 2px solid var(--borde); border-radius: 14px; background: var(--sup, #fff); cursor: pointer; }
+.op-mesa input { position: absolute; opacity: 0; pointer-events: none; }
+.op-mesa-ico { font-size: 1.5rem; letter-spacing: 2px; color: var(--azul2); line-height: 1; }
+.op-mesa span:last-child { display: flex; flex-direction: column; }
+.op-mesa small { color: var(--gris); font-size: .8rem; }
+.op-mesa:has(input:checked) { border-color: var(--azul2); box-shadow: 0 0 0 2px var(--azul2) inset; background: #eaf3fc; }
+.op-mesa:has(input:focus-visible) { outline: 3px solid #4d90fe; outline-offset: 2px; }
+.mesa-segunda { border: 1px dashed var(--borde); border-radius: 12px; padding: 10px; margin: 8px 0; }
+.mesa-segunda > label { display: block; margin-bottom: 6px; font-weight: 600; }
+.segunda-maq { margin-top: 8px; padding: 10px; border-radius: 10px; background: var(--fondo); }
+.segunda-maq small { display: block; color: var(--gris); margin-top: 2px; }
+.aviso-mesa { margin: 6px 0 0; font-size: .9rem; }
+.aviso-mesa.ok { color: var(--ok); font-weight: 600; } .aviso-mesa.aviso { color: var(--aviso); } .aviso-mesa.mal { color: var(--mal); font-weight: 600; }
+.segunda-info .btn-bloque { margin-top: 6px; }
+.tag-mesa { background: #e3eefb; color: var(--azul2); vertical-align: middle; }
+.enlace { background: none; border: 0; color: var(--azul2); font: inherit; font-weight: 600; text-decoration: underline; padding: 0 0 0 6px; cursor: pointer; min-height: 0; }
+.mesa-actual { margin: 4px 0; }
+:root[data-tema="oscuro"] .op-mesa:has(input:checked) { background: #16283b; }
+:root[data-tema="oscuro"] .tag-mesa { background: #1b2b3f; }
