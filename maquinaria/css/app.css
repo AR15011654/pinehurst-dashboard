@@ -267,3 +267,6 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .inst-grupo.actual { border-color: var(--azul, #002B49); background: #f3f7fb; }
 .inst-grupo h4 { margin: 0 0 4px; }
 @media (max-width: 380px) { .instalar { flex-wrap: wrap; } .instalar .btn { width: 100%; } }
+
+/* ===== v1.2.3 Desplegables con "Otro" ===== */
+.campo-lista .otro-valor { margin-top: 6px; }
