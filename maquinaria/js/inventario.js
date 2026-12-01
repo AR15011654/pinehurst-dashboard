@@ -331,6 +331,50 @@
     return '<select name="' + nombre + '" id="f-' + nombre + '"><option value="">' + esc(vacio || 'Sin área') + '</option>' +
       AREAS.map(function (a) { return '<option value="' + a[0] + '"' + (a[0] === valor ? ' selected' : '') + '>' + a[1] + '</option>'; }).join('') + '</select>';
   }
+  // Desplegable con los valores existentes + "Otro" para escribir uno nuevo (funciona igual que Estado/Área).
+  var OTRO = '__otro__';
+  function valoresCrudos(campos) {
+    var g = {};
+    lista().forEach(function (m) {
+      campos.forEach(function (c) { var raw = txt(m[c]); if (!raw) return; var k = norm(raw); if (!g[k]) g[k] = { v: raw, n: 0, c: {} }; g[k].n++; g[k].c[raw] = (g[k].c[raw] || 0) + 1; });
+    });
+    return Object.keys(g).map(function (k) {
+      var vs = g[k].c, mejor = Object.keys(vs).sort(function (a, b) { return vs[b] - vs[a]; })[0];
+      return { k: k, v: mejor, n: g[k].n };
+    }).sort(function (a, b) {
+      var na = /^LINE\s+(\d+)/.exec(a.k), nb = /^LINE\s+(\d+)/.exec(b.k);
+      if (na && nb) return na[1] - nb[1];
+      return a.k.localeCompare(b.k);
+    });
+  }
+  function selectLista(nombre, etiqueta, valor, opc) {
+    opc = opc || {};
+    var vals = valoresCrudos(opc.de || [nombre]), actual = txt(valor), nk = norm(actual), hay = false;
+    var ops = vals.map(function (o) {
+      var sel = actual && o.k === nk; if (sel) hay = true;
+      return '<option value="' + esc(sel ? actual : o.v) + '"' + (sel ? ' selected' : '') + '>' + esc(sel ? actual : o.v) + '</option>';
+    }).join('');
+    if (actual && !hay) ops = '<option value="' + esc(actual) + '" selected>' + esc(actual) + '</option>' + ops;
+    return '<div class="campo campo-lista"><label for="f-' + nombre + '">' + etiqueta + (opc.req ? ' <b class="req">*</b>' : '') + '</label>' +
+      '<select id="f-' + nombre + '" name="' + nombre + '" data-lista>' +
+        '<option value="">' + (opc.req ? '— Selecciona —' : '— Sin dato —') + '</option>' + ops +
+        '<option value="' + OTRO + '">➕ Otro (escribir nuevo)…</option></select>' +
+      '<input class="otro-valor" name="' + nombre + '__nuevo" aria-label="Nuevo valor de ' + esc(etiqueta) + '" placeholder="Escribe ' + esc(etiqueta.toLowerCase()) + ' nuevo" autocomplete="off" hidden' +
+        (opc.mayus ? ' autocapitalize="characters"' : '') + ' maxlength="' + (opc.max || 80) + '">' +
+      '<p class="error-campo" hidden></p></div>';
+  }
+  function enlazarListas(f) {
+    f.querySelectorAll('select[data-lista]').forEach(function (sel) {
+      var otro = f.elements[sel.name + '__nuevo'];
+      sel.addEventListener('change', function () { otro.hidden = sel.value !== OTRO; if (!otro.hidden) otro.focus(); });
+    });
+  }
+  function valorCampo(f, nombre) {
+    var el = f.elements[nombre];
+    if (el && el.value === OTRO) return txt(f.elements[nombre + '__nuevo'].value);
+    return txt(el ? el.value : '');
+  }
+
   function campoEscaner(nombre, etiqueta, valor, extra) {
     return '<div class="campo"><label for="f-' + nombre + '">' + etiqueta + '</label>' +
       '<span class="fila-campo"><input id="f-' + nombre + '" name="' + nombre + '" value="' + esc(valor || '') + '" autocomplete="off" autocapitalize="characters" spellcheck="false"' + (extra || '') + '>' +
@@ -359,10 +403,9 @@
       '<h4>Ubicación donde está ahora</h4>' +
       '<div class="rejilla">' +
         '<div class="campo"><label for="f-area">Área</label>' + selectArea('area', m.area) + '</div>' +
-        '<div class="campo"><label for="f-linea">Línea</label><input id="f-linea" name="linea" value="' + esc(m.linea || '') + '" list="dl-linea" autocomplete="off" autocapitalize="characters"><p class="error-campo" hidden></p></div>' +
+        selectLista('linea', 'Línea', m.linea, { mayus: true }) +
         campoEscaner('estacion', 'Estación', m.estacion) +
       '</div>' +
-      '<datalist id="dl-linea">' + valores('linea').map(function (o) { return '<option value="' + esc(o.v) + '">'; }).join('') + '</datalist>' +
       (editar_ ? '' : '<p class="nota">La ubicación queda en el historial. Solo quien puede editar el inventario cambia la ubicación de la máquina.</p>') +
       '<div class="campo"><label for="f-nota">Nota <small>(opcional)</small></label><input id="f-nota" name="nota" maxlength="500" autocomplete="off"></div>' +
       '<h4>Últimas 5 ubicaciones</h4><div data-hist><p class="nota">Cargando…</p></div>' +
@@ -370,7 +413,7 @@
       '<div class="acciones"><button type="submit" class="btn btn-prim">Guardar escaneo</button>' +
       '<button type="button" class="btn" data-a="ficha">Ver ficha</button><button type="button" class="btn" data-a="cerrar">Cancelar</button></div></form>', 'dlg-completo');
     var f = d.querySelector('form');
-    enlazarEscaneres(f);
+    enlazarEscaneres(f); enlazarListas(f);
     d.querySelector('[data-a="cerrar"]').onclick = function () { d.close(); };
     d.querySelector('[data-a="ficha"]').onclick = function () { d.close(); ficha(m.id); };
     escaneosDe(m, true).then(function (l) { var h = d.querySelector('[data-hist]'), u = d.querySelector('[data-ult]'); if (h) h.innerHTML = htmlEscaneos(l); if (u) u.innerHTML = htmlUltimo(m, l); });
@@ -381,7 +424,7 @@
       var al = f.querySelector('.alerta'); al.hidden = true;
       var datos = {
         maquina_id: m.id, escaneado_en: ahora.toISOString(), area: areaValida(f.elements.area.value),
-        linea: txt(f.elements.linea.value).toUpperCase() || null, estacion: txt(f.elements.estacion.value).toUpperCase() || null,
+        linea: valorCampo(f, 'linea').replace(/\s+/g, ' ').toUpperCase() || null, estacion: txt(f.elements.estacion.value).toUpperCase() || null,
         codigo_leido: codigoLeido ? String(codigoLeido).slice(0, 200) : null, nota: txt(f.elements.nota.value) || null
       };
       if (datos.linea && datos.linea.length > 80) return marcarError(f, 'linea', 'Máximo 80 caracteres.');
@@ -451,7 +494,7 @@
   // ---------- alta / edición (usar) ----------
   function marcarError(f, nombre, msg) {
     var inp = f.elements[nombre], campo = inp && inp.closest('.campo'), p = campo && campo.querySelector('.error-campo');
-    if (inp) { inp.setAttribute('aria-invalid', 'true'); inp.focus(); }
+    if (inp) { inp.setAttribute('aria-invalid', 'true'); var nv = inp.value === OTRO && f.elements[nombre + '__nuevo']; if (nv) { nv.setAttribute('aria-invalid', 'true'); nv.focus(); } else inp.focus(); }
     if (p) { p.hidden = false; p.textContent = msg; }
     return false;
   }
@@ -462,10 +505,9 @@
 
   function editar(m, previo) {
     var nuevo = !m; m = m || Object.assign({ estado: 'ACTIVO', es_relevo: false, maquina_especial: false }, previo || {});
-    var dl = function (campo) { return '<datalist id="dl-' + campo + '">' + valores(campo).map(function (o) { return '<option value="' + esc(o.v) + '">'; }).join('') + '</datalist>'; };
     var campo = function (k, req, extra) {
       return '<div class="campo"><label for="f-' + k + '">' + ETIQUETAS[k] + (req ? ' <b class="req">*</b>' : '') + '</label>' +
-        '<input id="f-' + k + '" name="' + k + '" value="' + esc(m[k] || '') + '" list="dl-' + k + '" autocomplete="off"' + (extra || '') + '>' +
+        '<input id="f-' + k + '" name="' + k + '" value="' + esc(m[k] || '') + '" autocomplete="off"' + (extra || '') + '>' +
         '<p class="error-campo" hidden></p></div>';
     };
     var d = dialogo(
@@ -477,8 +519,8 @@
         campoEscaner('asset_id', 'Asset ID', m.asset_id, ' maxlength="120"') +
       '</div>' +
       '<h4>Máquina</h4><div class="rejilla">' +
-        campo('tipo', true, ' autocapitalize="characters" maxlength="80"') + campo('fabricante', false, ' maxlength="80"') +
-        campo('modelo', false, ' maxlength="80"') + campo('grupo', false, ' maxlength="80"') +
+        selectLista('tipo', ETIQUETAS.tipo, m.tipo, { req: true, mayus: true }) + selectLista('fabricante', ETIQUETAS.fabricante, m.fabricante, { mayus: true }) +
+        selectLista('modelo', ETIQUETAS.modelo, m.modelo) + selectLista('grupo', ETIQUETAS.grupo, m.grupo, { mayus: true }) +
         '<div class="campo"><label for="f-estado">Estado <b class="req">*</b></label><select id="f-estado" name="estado">' +
           ESTADOS.concat(ESTADOS.indexOf(norm(m.estado)) < 0 && m.estado ? [m.estado] : []).map(function (e) {
             return '<option' + (norm(e) === norm(m.estado) ? ' selected' : '') + '>' + esc(e) + '</option>';
@@ -487,23 +529,22 @@
       '</div>' +
       '<h4>Ubicación</h4><div class="rejilla">' +
         '<div class="campo"><label for="f-area">Áreas</label>' + selectArea('area', m.area) + '</div>' +
-        campo('linea', false, ' autocapitalize="characters" maxlength="80"') +
+        selectLista('linea', ETIQUETAS.linea, m.linea, { mayus: true }) +
         campoEscaner('estacion', 'Estación', m.estacion, ' maxlength="80"') +
       '</div>' +
       '<h4>Máquina especial</h4>' +
       '<div class="campo"><label for="f-maquina_especial">¿Es máquina especial?</label>' +
         '<select id="f-maquina_especial" name="maquina_especial"><option value="no"' + (m.maquina_especial ? '' : ' selected') + '>No</option><option value="si"' + (m.maquina_especial ? ' selected' : '') + '>Sí</option></select></div>' +
       '<fieldset class="rejilla grupo-especial"' + (m.maquina_especial ? '' : ' hidden') + '><legend class="solo-lector">Datos de la máquina especial</legend>' +
-        campo('especial_operacion', true, ' maxlength="120"') + campo('especial_estilo', false, ' maxlength="80"') +
-        campo('especial_linea', true, ' autocapitalize="characters" maxlength="80" list="dl-linea"') +
+        selectLista('especial_operacion', ETIQUETAS.especial_operacion, m.especial_operacion, { req: true, max: 120 }) +
+        selectLista('especial_estilo', ETIQUETAS.especial_estilo, m.especial_estilo) +
+        selectLista('especial_linea', 'Línea', m.especial_linea, { req: true, mayus: true, de: ['especial_linea', 'linea'] }) +
       '</fieldset>' +
       '<div class="campo"><label for="f-notas">Notas</label><textarea id="f-notas" name="notas" rows="2" maxlength="1000">' + esc(m.notas || '') + '</textarea></div>' +
-      dl('tipo') + dl('fabricante') + dl('modelo') + dl('grupo') + dl('linea') + dl('serie') + '<datalist id="dl-especial_operacion"></datalist><datalist id="dl-especial_estilo"></datalist><datalist id="dl-especial_linea"></datalist>' +
       '<p class="alerta" hidden></p>' +
       '<div class="acciones"><button type="submit" class="btn btn-prim">Guardar</button><button type="button" class="btn" data-a="cancelar">Cancelar</button></div></form>', 'dlg-completo');
     var form = d.querySelector('form'), alerta = d.querySelector('.alerta');
-    // El campo Línea de la máquina especial usa la lista de líneas
-    form.elements.especial_linea.setAttribute('list', 'dl-linea');
+    enlazarListas(form);
     enlazarEscaneres(form);
     form.elements.maquina_especial.onchange = function () { form.querySelector('.grupo-especial').hidden = this.value !== 'si'; };
     form.addEventListener('input', function (e) { if (e.target.hasAttribute('aria-invalid')) { e.target.removeAttribute('aria-invalid'); var p = e.target.closest('.campo') && e.target.closest('.campo').querySelector('.error-campo'); if (p) p.hidden = true; } });
@@ -513,17 +554,19 @@
       e.preventDefault();
       limpiarErrores(form); alerta.hidden = true;
       var o = {};
-      ['serie', 'tipo', 'fabricante', 'modelo', 'grupo', 'linea', 'estacion', 'asset_id', 'qr', 'notas', 'especial_operacion', 'especial_estilo', 'especial_linea'].forEach(function (k) { o[k] = txt(form.elements[k].value) || null; });
+      ['serie', 'tipo', 'fabricante', 'modelo', 'grupo', 'linea', 'estacion', 'asset_id', 'qr', 'notas', 'especial_operacion', 'especial_estilo', 'especial_linea'].forEach(function (k) { o[k] = valorCampo(form, k) || null; });
+      var largo = { especial_operacion: 120 }, sobra = ['tipo', 'fabricante', 'modelo', 'grupo', 'linea', 'especial_operacion', 'especial_estilo', 'especial_linea'].filter(function (k) { return o[k] && o[k].length > (largo[k] || 80); })[0];
+      if (sobra) return marcarError(form, sobra, 'Máximo ' + (largo[sobra] || 80) + ' caracteres.');
       ['serie', 'tipo', 'fabricante', 'grupo', 'linea', 'estacion', 'especial_linea'].forEach(function (k) { if (o[k]) o[k] = o[k].replace(/\s+/g, ' ').toUpperCase(); });
       o.estado = form.elements.estado.value; o.es_relevo = form.elements.es_relevo.checked;
       o.area = areaValida(form.elements.area.value);
       o.maquina_especial = form.elements.maquina_especial.value === 'si';
       if (!o.maquina_especial) { o.especial_operacion = null; o.especial_estilo = null; o.especial_linea = null; }
       // Validaciones (el servidor también valida área y largos)
-      if (!o.tipo) return marcarError(form, 'tipo', 'Escribe el tipo de máquina.');
+      if (!o.tipo) return marcarError(form, 'tipo', 'Selecciona el tipo de máquina (o elige Otro y escríbelo).');
       if (!o.serie && !o.asset_id && !o.qr) { marcarError(form, 'serie', 'Escribe al menos la serie, el QR o el Asset ID.'); return; }
-      if (o.maquina_especial && !o.especial_operacion) return marcarError(form, 'especial_operacion', 'Escribe la operación de la máquina especial.');
-      if (o.maquina_especial && !o.especial_linea) return marcarError(form, 'especial_linea', 'Escribe la línea de la máquina especial.');
+      if (o.maquina_especial && !o.especial_operacion) return marcarError(form, 'especial_operacion', 'Selecciona la operación (o elige Otro y escríbela).');
+      if (o.maquina_especial && !o.especial_linea) return marcarError(form, 'especial_linea', 'Selecciona la línea de la máquina especial.');
       var dup = lista().filter(function (x) {
         return x.id !== m.id && ((o.asset_id && x.asset_id && QR.codigo(x.asset_id) === QR.codigo(o.asset_id)) || (o.qr && x.qr && QR.codigo(x.qr) === QR.codigo(o.qr)));
       });
