@@ -244,6 +244,22 @@
     return { diametroMm: d, areaMm2: areaMm2, areaIn2: areaIn2, pnPsi: pnPsi, lbf: pnPsi * PI_PISTON * d * d / (4 * 645.16) };
   }
 
+  /**
+   * Presión teórica sobre el rubber a partir de la presión del manómetro en MPa (v3.3, informativo; no se guarda).
+   * Pn (psi) = MPa × 145.0377 · F (lbf) = Pn × π × D² ÷ (4 × 645.16) · P (psi) = F × 645.16 ÷ (L × A), L y A en mm.
+   * Equivale a P = Pn × área del pistón ÷ área del rubber.
+   */
+  var PSI_POR_MPA = 145.0377;
+  function presionTeoricaRubber(mpa, largoMm, anchoMm, diametroMm) {
+    var pn = mpa * PSI_POR_MPA;
+    var pis = fuerzaTeoricaPiston(pn, diametroMm);
+    var areaRubberMm2 = largoMm * anchoMm;
+    var psi = pis.lbf * 645.16 / areaRubberMm2;
+    var p = presionDesdePsi(psi);
+    return { mpa: mpa, pnPsi: pn, fuerzaLbf: pis.lbf, areaPistonMm2: pis.areaMm2, areaRubberMm2: areaRubberMm2,
+      diametroMm: pis.diametroMm, psi: psi, mpaRubber: psi / PSI_POR_MPA, kgfcm2: p.kgfcm2, bar: p.bar };
+  }
+
   /** Redondeo numérico (solo para mostrar o exportar). */
   function redondear(v, d) {
     d = d === undefined ? 2 : d;
@@ -268,7 +284,8 @@
     sugerirManometro: sugerirManometro, claveGrupo: claveGrupo,
     redondear: redondear, formatear: formatear,
     parseRango: parseRango, presionObjetivo: presionObjetivo, fuerzaObjetivo: fuerzaObjetivo, TIPOS_PRESION: TIPOS_PRESION,
-    fuerzaTeoricaPiston: fuerzaTeoricaPiston, PISTON_DIAMETRO_MM: PISTON_DIAMETRO_MM
+    fuerzaTeoricaPiston: fuerzaTeoricaPiston, PISTON_DIAMETRO_MM: PISTON_DIAMETRO_MM,
+    presionTeoricaRubber: presionTeoricaRubber, PSI_POR_MPA: PSI_POR_MPA
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = Calc;

@@ -735,6 +735,33 @@
       '</div>' + base + '</div>';
   }
 
+  // v3.3 — Presión teórica sobre el rubber desde la presión del manómetro en MPa (solo se muestra; no se guarda)
+  function previewTeorica() {
+    var out = $('#cp-teorica'), inp = $('#cp-mpa');
+    if (!out || !inp) return;
+    if (!inp.dataset.enlazado) { inp.dataset.enlazado = '1'; inp.addEventListener('input', previewTeorica); }
+    var d = ultimoCalculo;
+    if (!d) { out.innerHTML = ''; return; }
+    var r = d.rubber || {}, l = num(r.largo_cm), a = num(r.ancho_cm);
+    if (!(l > 0 && a > 0)) { out.innerHTML = aviso('alerta', 'El rubber no tiene medidas', '<p>Sin largo y ancho del rubber en el catálogo no se puede calcular la presión teórica.</p>'); return; }
+    var mpa = C.parseNumero(inp.value.trim());
+    if (!(mpa > 0)) { out.innerHTML = vacio('Ingresa la presión del manómetro en MPa para ver la presión teórica sobre el rubber.'); return; }
+    var t = C.presionTeoricaRubber(mpa, l * 10, a * 10);
+    var det = 'Pn = ' + f(t.pnPsi) + ' psi · F pistón = ' + f(t.fuerzaLbf) + ' lbf · Rubber ' + f(l * 10, 1) + ' × ' + f(a * 10, 1) + ' mm (' + f(t.areaRubberMm2) + ' mm²)';
+    var html = '<div class="res-grid">' +
+      tile('presion', 'Presión teórica sobre el rubber', f(t.psi), 'psi', f(t.mpaRubber, 3) + ' MPa · ' + f(t.kgfcm2) + ' kgf/cm² · ' + f(t.bar) + ' bar') +
+      tile('fuerza', 'Fuerza teórica del pistón', f(t.fuerzaLbf), 'lbf', esc(det)) + '</div>';
+    var c = d.conf || {}, min = num(c.presion_min_psi), max = num(c.presion_max_psi);
+    if (c.tipo_presion === 'contacto_rubber' && (min > 0 || max > 0)) {
+      if (!(min > 0)) min = max; if (!(max > 0)) max = min;
+      var rango = min === max ? f0(max) + ' psi' : f0(min) + '–' + f0(max) + ' psi';
+      html += t.psi < min ? aviso('alerta', 'Por debajo del rango aprobado (' + rango + ')', '') :
+        t.psi > max ? aviso('alerta', 'Por encima del rango aprobado (' + rango + ')', '') :
+        aviso('ok', 'Dentro del rango aprobado (' + rango + ')', '');
+    }
+    out.innerHTML = html;
+  }
+
   function calcCalculo() {
     var res = $('#cp-paso-res');
     var c = cpSel.conf ? configsUtiles().find(function (x) { return x.id === cpSel.conf; }) : null;
@@ -743,6 +770,7 @@
     ultimoCalculo = d;
     res.hidden = false;
     $('#cp-objetivo').innerHTML = htmlObjetivo(d);
+    previewTeorica();
     $('#cp-parametros').innerHTML = htmlParametros(d);
     $('#cp-capacidad').innerHTML = d.calc.ok ? htmlCapacidad(d.calc.fuerza.lbf) : '';
     ['cp-guardar', 'cp-a-validacion', 'cp-a-pruebas'].forEach(function (id) { $('#' + id).disabled = false; });
