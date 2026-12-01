@@ -33,7 +33,9 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return responder(405, { error: "Método no permitido." });
   try {
     const url = Deno.env.get("SUPABASE_URL")!;
-    const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    // Clave secreta: la clásica (service_role) o la nueva (sb_secret_…), según cómo esté configurado el proyecto
+    let service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+    if (!service) { try { service = (JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}") as Record<string, string>).default || ""; } catch (_) { /* sin clave */ } }
     const admin = createClient(url, service, { auth: { persistSession: false, autoRefreshToken: false } });
 
     // 1) ¿Quién llama? (se valida el token de la sesión)
