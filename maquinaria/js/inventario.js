@@ -17,8 +17,18 @@
   var COLUMNAS_EXCEL = {
     'ASSET ID': 'asset_id', 'ASSET': 'asset_id', 'QR': 'qr', 'SERIE': 'serie', 'TIPO DE MAQUINA': 'tipo', 'TIPO': 'tipo',
     'GRUPO': 'grupo', 'FABRICANTE': 'fabricante', 'MODEL': 'modelo', 'MODELO': 'modelo', 'HOME LOCATION': 'linea',
-    'LINEA': 'linea', 'UBICACION': 'linea', 'STATION': 'estacion', 'ESTACION': 'estacion', 'ESTADO': 'estado'
+    'LINEA': 'linea', 'UBICACION': 'linea', 'STATION': 'estacion', 'ESTACION': 'estacion', 'ESTADO': 'estado',
+    'GRUPO DE MAQUINA': 'grupo'
   };
+  // Columnas del Excel que no se guardan (cambian en cada exportación y no describen la máquina).
+  var COLUMNAS_IGNORAR = ['ACTUALIZADO POR ULTIMA VEZ'];
+  /** Fecha de Excel (número de serie) → "AAAA-MM-DD" o "AAAA-MM-DD HH:MM". */
+  function fechaExcel(v) {
+    var n = Number(v);
+    if (!/^\d+(\.\d+)?$/.test(String(v)) || n < 20000 || n > 80000) return v;
+    var iso = new Date(Math.round((n - 25569) * 86400) * 1000).toISOString();
+    return iso.slice(11, 19) === '00:00:00' ? iso.slice(0, 10) : iso.slice(0, 10) + ' ' + iso.slice(11, 16);
+  }
   var ESTADOS = ['ACTIVO', 'INACTIVO', 'REPARACION', 'BAJA'];
   var PAGINA = 100;
 
@@ -308,14 +318,14 @@
       cab.forEach(function (c, i) {
         var v = txt(f[i]);
         if (mapa[i]) m[mapa[i]] = v || null;
-        else if (c && v) m.extra[filas[iCab][i].trim()] = v;
+        else if (c && v && COLUMNAS_IGNORAR.indexOf(c) < 0) m.extra[filas[iCab][i].trim()] = /FECHA/.test(c) ? fechaExcel(v) : v;
       });
       if (m.serie === '0') m.serie = null;
       ['serie', 'tipo', 'fabricante', 'grupo', 'linea', 'estado'].forEach(function (k) { if (m[k]) m[k] = m[k].replace(/\s+/g, ' ').toUpperCase(); });
       if (!m.serie && !m.asset_id && !m.qr) return;
       maquinas.push(m);
     });
-    return { maquinas: maquinas, hoja: hoja, sinMapear: cab.filter(function (c, i) { return c && !mapa[i]; }) };
+    return { maquinas: maquinas, hoja: hoja, sinMapear: cab.filter(function (c, i) { return c && !mapa[i] && COLUMNAS_IGNORAR.indexOf(c) < 0; }) };
   }
 
   /** Empareja con el inventario actual: Asset ID → QR → serie+tipo. */
