@@ -33,25 +33,30 @@
     <section id="v-inicio" class="vista">
       <div id="aviso-sesion"></div>
       <div class="modulos">
-        <a class="modulo m-transfer" id="lnk-transfer" href="../medicion-transfer/">
+        <a class="modulo m-transfer" id="lnk-transfer" href="../medicion-transfer/" data-modulo="transfer">
           <span class="m-num">1</span>
-          <span class="m-texto"><b>Transfer</b><small>Cálculo, validación y registro de presión en máquinas Heat Transfer</small></span>
+          <span class="m-texto"><b>Transfer <em class="tag tag-gris m-solo" hidden>Solo consulta</em></b><small>Cálculo, validación y registro de presión en máquinas Heat Transfer</small></span>
           <span class="m-stats">Abrir</span>
         </a>
-        <a class="modulo m-inventario" href="#inventario">
+        <a class="modulo m-inventario" href="#inventario" data-modulo="inventario">
           <span class="m-num">2</span>
-          <span class="m-texto"><b>Inventario de máquinas</b><small>Todas las máquinas: búsqueda por QR o serie, ubicación y estado</small></span>
+          <span class="m-texto"><b>Inventario de máquinas <em class="tag tag-gris m-solo" hidden>Solo consulta</em></b><small>Todas las máquinas: búsqueda por QR o serie, ubicación y estado</small></span>
           <span class="m-stats" id="st-inventario"></span>
         </a>
-        <a class="modulo m-pit" href="#pit">
+        <a class="modulo m-pit" href="#pit" data-modulo="pit">
           <span class="m-num">3</span>
           <span class="m-texto"><b>Auditoría de máquinas PIT</b><small>Máquinas de relevo: reemplazos de máquinas dañadas</small></span>
           <span class="m-stats proximo">En construcción</span>
         </a>
-        <a class="modulo m-ajustes" href="#ajustes">
+        <a class="modulo m-ajustes" href="#ajustes" data-modulo="ajustes">
           <span class="m-num">4</span>
           <span class="m-texto"><b>Auditoría de ajustes de maquinaria</b><small>Verificación de ajustes y parámetros de las máquinas</small></span>
           <span class="m-stats proximo">En construcción</span>
+        </a>
+        <a class="modulo m-usuarios" href="#usuarios" data-modulo="usuarios" hidden>
+          <span class="m-num">⚙</span>
+          <span class="m-texto"><b>Usuarios</b><small>Crear usuarios y elegir qué módulos puede usar cada uno</small></span>
+          <span class="m-stats">Admin</span>
         </a>
       </div>
       <p class="pie">Pinehurst Maquinaria <span id="version"></span></p>
@@ -65,6 +70,9 @@
       <div class="card vacio-grande"><h2>Auditoría de máquinas PIT</h2><p>Este módulo está en construcción.</p>
         <p class="nota">Las máquinas de relevo ya se pueden marcar en el Inventario con “Máquina de relevo (PIT)”.</p></div>
     </section>
+    <!-- ============ ADMINISTRACIÓN: USUARIOS ============ -->
+    <section id="v-usuarios" class="vista" hidden></section>
+
     <section id="v-ajustes" class="vista" hidden>
       <div class="card vacio-grande"><h2>Auditoría de ajustes de maquinaria</h2><p>Este módulo está en construcción.</p></div>
     </section>
@@ -77,6 +85,7 @@
   <script src="js/qr.js"></script>
   <script src="js/xlsx-leer.js"></script>
   <script src="js/inventario.js"></script>
+  <script src="js/usuarios.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
