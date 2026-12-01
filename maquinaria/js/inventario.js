@@ -245,8 +245,6 @@
     cont.innerHTML =
       '<div class="kpis">' + kpi(r.total, 'Máquinas') + kpi(r.activas, 'Activas') + kpi(r.inactivas, 'Otros estados') + kpi(r.relevo, 'De relevo') + '</div>' +
       '<div class="card">' +
-        '<label class="solo-lector" for="inv-q">Buscar</label>' +
-        '<input id="inv-q" type="search" placeholder="Buscar serie, QR, Asset ID, línea…" value="' + esc(f.q) + '" autocomplete="off" enterkeyhint="search">' +
         '<details class="filtros-plegables"' + (nFiltros ? ' open' : '') + '><summary>Filtros' + (nFiltros ? ' (' + nFiltros + ')' : '') + '</summary>' +
         '<div class="filtros">' +
           '<select id="inv-area" aria-label="Área">' + opciones(opcionesArea(), f.area, 'Todas las áreas') + '</select>' +
@@ -255,8 +253,6 @@
           '<select id="inv-linea" aria-label="Línea">' + opciones(valores('linea'), f.linea, 'Todas las líneas') + '</select>' +
           '<label class="chk"><input id="inv-relevo" type="checkbox"' + (f.relevo ? ' checked' : '') + '> Solo relevo</label>' +
         '</div></details>' +
-        '<button id="inv-scan" class="btn btn-prim btn-escanear" type="button"><span aria-hidden="true">⌗</span> Escanear máquina</button>' +
-        '<p class="nota">' + res.length + ' de ' + r.total + ' máquinas' + (cache.fecha ? ' · actualizado ' + esc(fechaHora(cache.fecha)) : '') + '</p>' +
         '<div class="grupo-btn">' +
           '<button id="inv-sync" class="btn" type="button"' + (estado.cargando ? ' disabled' : '') + '>' + (estado.cargando ? 'Descargando…' : 'Actualizar') + '</button>' +
           (admin ? '<button id="inv-nueva" class="btn" type="button">+ Nueva</button><button id="inv-importar" class="btn" type="button">Importar Excel</button>' : '') +
@@ -264,6 +260,10 @@
         '</div>' +
         (estado.error ? '<p class="alerta">' + esc(estado.error) + '</p>' : '') +
         (!admin && Nube.email() ? '<p class="nota">Tu usuario solo puede consultar el inventario y registrar escaneos.</p>' : '') +
+        '<label class="solo-lector" for="inv-q">Buscar</label>' +
+        '<div class="fila-buscar"><input id="inv-q" type="search" placeholder="Buscar serie, QR, Asset ID, línea…" value="' + esc(f.q) + '" autocomplete="off" enterkeyhint="search">' +
+          '<button id="inv-scan" class="btn btn-icono-txt" type="button" aria-label="Escanear máquina" title="Escanear máquina">📷</button></div>' +
+        '<p class="nota">' + res.length + ' de ' + r.total + ' máquinas' + (cache.fecha ? ' · actualizado ' + esc(fechaHora(cache.fecha)) : '') + '</p>' +
       '</div>' +
       '<ul class="lista-maq">' + res.slice(0, estado.mostrar).map(itemMaq).join('') + '</ul>' +
       (res.length > estado.mostrar ? '<button id="inv-mas" class="btn btn-bloque" type="button">Ver ' + Math.min(PAGINA, res.length - estado.mostrar) + ' más</button>' : '') +

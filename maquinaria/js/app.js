@@ -4,7 +4,7 @@
  */
 (function (root) {
   'use strict';
-  var VERSION = 'v1.2.4';
+  var VERSION = 'v1.2.5';
   var VISTAS = {
     inicio: { titulo: 'Maquinaria', sub: 'Pinehurst MFG' },
     inventario: { titulo: 'Inventario', sub: 'Módulo 2', montar: function (el) { Inventario.montar(el); } },
@@ -195,6 +195,33 @@
   window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); avisoInstalar = e; pintarInstalar(); });
   window.addEventListener('appinstalled', function () { avisoInstalar = null; pintarInstalar(); toast('App instalada. Ábrela desde el ícono Maquinaria.', 'ok'); });
 
+  // ===== Pantalla clara / oscura =====
+  var CLAVE_TEMA = 'maquinaria.tema';
+  function temaGuardado() { try { var t = localStorage.getItem(CLAVE_TEMA); return t === 'oscuro' || t === 'auto' ? t : 'claro'; } catch (e) { return 'claro'; } }
+  function oscuroSistema() { return !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches); }
+  function aplicarTema() {
+    var p = temaGuardado(), t = p === 'auto' ? (oscuroSistema() ? 'oscuro' : 'claro') : p;
+    document.documentElement.setAttribute('data-tema', t);
+  }
+  function elegirTema() {
+    var actual = temaGuardado();
+    var op = function (v, t, d) { return '<label class="op-tema"><input type="radio" name="tema" value="' + v + '"' + (actual === v ? ' checked' : '') + '><span><b>' + t + '</b><small>' + d + '</small></span></label>'; };
+    var d = document.createElement('dialog'); d.className = 'dlg';
+    d.innerHTML = '<h3>Pantalla</h3>' +
+      op('claro', '☀ Clara', 'Fondo blanco') + op('oscuro', '🌙 Oscura', 'Fondo negro, cansa menos la vista con poca luz') +
+      op('auto', '⚙ Automática', 'Igual que el celular') +
+      '<p class="nota">Se guarda en este celular.</p><div class="acciones"><button type="button" class="btn btn-prim" data-a="cerrar">Listo</button></div>';
+    document.body.appendChild(d); d.addEventListener('close', function () { d.remove(); });
+    d.querySelectorAll('input[name="tema"]').forEach(function (r) {
+      r.onchange = function () { try { localStorage.setItem(CLAVE_TEMA, r.value); } catch (e) {} aplicarTema(); };
+    });
+    d.querySelector('[data-a="cerrar"]').onclick = function () { d.close(); };
+    d.showModal();
+  }
+  if (window.matchMedia) { var mqOscuro = matchMedia('(prefers-color-scheme: dark)'); var alCambiarSistema = function () { if (temaGuardado() === 'auto') aplicarTema(); };
+    if (mqOscuro.addEventListener) mqOscuro.addEventListener('change', alCambiarSistema); else if (mqOscuro.addListener) mqOscuro.addListener(alCambiarSistema); }
+  aplicarTema();
+
   function iniciar() {
     $('version').textContent = VERSION;
     $('lnk-transfer').href = (root.PINEHURST_CONFIG && PINEHURST_CONFIG.rutaTransfer) || '../medicion-transfer/';
@@ -205,6 +232,7 @@
     window.addEventListener('offline', function () { pintarSesion(); pintarCola(); });
     $('btn-cola').onclick = abrirCola;
     $('btn-instalar').onclick = instalar; pintarInstalar();
+    $('btn-tema').onclick = elegirTema;
     Cola.alCambiar(pintarCola);
     Cola.iniciar().then(pintarCola);
     Nube.alCambiar(function () { pintarSesion(); pintarCola(); if (!location.hash || location.hash === '#inicio') refrescarInicio(); });
