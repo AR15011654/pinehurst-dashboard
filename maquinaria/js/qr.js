@@ -1,9 +1,16 @@
 /*
- * qr.js — Lector de QR con la cámara (usa jsQR de Medición Transfer) y normalización de códigos.
+ * qr.js — Lector de códigos QR y de barras con la cámara, con recuadro guía y entrada manual.
+ *
+ * Detección, de la mejor a la más compatible:
+ *   1. BarcodeDetector del navegador (Android/Chrome): QR y códigos de barras.
+ *   2. jsQR (de Medición Transfer) para QR, y ZXing para códigos de barras (iPhone y otros).
+ * Si la cámara no está disponible o no hay permiso, se puede escribir el código.
  */
 (function (root) {
   'use strict';
   var RUTA_JSQR = '../medicion-transfer/js/jsQR.js';
+  var RUTA_ZXING = 'https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';
+  var FORMATOS = ['qr_code', 'code_128', 'code_39', 'code_93', 'ean_13', 'ean_8', 'upc_a', 'upc_e', 'itf', 'codabar', 'data_matrix'];
 
   /** Código comparable: enlace http://gkd.bz/XXXX → XXXX; sin espacios; mayúsculas. */
   function codigo(v) {
@@ -13,49 +20,157 @@
   }
   /** Serie comparable: "ph 59", "P.H59", "PH-59" → "PH59". */
   function serie(v) { return String(v == null ? '' : v).toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+  function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 
-  function cargarJsQR() {
-    if (root.jsQR) return Promise.resolve();
+  function cargarScript(src, global) {
+    if (root[global]) return Promise.resolve();
     return new Promise(function (ok, mal) {
       var s = document.createElement('script');
-      s.src = RUTA_JSQR; s.onload = ok;
-      s.onerror = function () { mal(new Error('No se pudo cargar el lector de QR.')); };
+      s.src = src; s.async = true; s.onload = function () { root[global] ? ok() : mal(new Error('No cargó ' + global)); };
+      s.onerror = function () { mal(new Error('No se pudo cargar el lector (' + global + ').')); };
       document.head.appendChild(s);
     });
   }
 
-  /** Abre la cámara en un diálogo y resuelve con el texto del QR (o null si se cancela). */
-  async function escanear() {
-    await cargarJsQR();
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('Este navegador no permite usar la cámara (requiere HTTPS).');
+  // ---------- Decodificadores ----------
+  var lectorZX = null;
+  function crearLectorZX() {
+    var Z = root.ZXing, hints = new Map();
+    hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.QR_CODE, Z.BarcodeFormat.CODE_128, Z.BarcodeFormat.CODE_39, Z.BarcodeFormat.CODE_93,
+      Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8, Z.BarcodeFormat.UPC_A, Z.BarcodeFormat.UPC_E, Z.BarcodeFormat.ITF, Z.BarcodeFormat.CODABAR, Z.BarcodeFormat.DATA_MATRIX]);
+    hints.set(Z.DecodeHintType.TRY_HARDER, true);
+    var r = new Z.MultiFormatReader(); r.setHints(hints);
+    return function (img) {
+      var n = img.width * img.height, g = new Uint8ClampedArray(n), d = img.data;
+      for (var i = 0; i < n; i++) g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
+      try { return r.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.RGBLuminanceSource(g, img.width, img.height)))).getText(); }
+      catch (e) { return null; } finally { r.reset(); }
+    };
+  }
+  /** Prepara el mejor decodificador disponible. Devuelve fn(canvas, ctx) → texto o null. */
+  async function crearDetector() {
+    if ('BarcodeDetector' in root) {
+      try {
+        var sop = await root.BarcodeDetector.getSupportedFormats();
+        var f = FORMATOS.filter(function (x) { return sop.indexOf(x) >= 0; });
+        if (f.length) {
+          var bd = new root.BarcodeDetector({ formats: f });
+          return { tipo: 'nativo', detectar: async function (canvas) { var r = await bd.detect(canvas); return r && r[0] ? r[0].rawValue : null; } };
+        }
+      } catch (e) { /* se usa la alternativa */ }
+    }
+    await cargarScript(RUTA_JSQR, 'jsQR').catch(function () {});
+    cargarScript(RUTA_ZXING, 'ZXing').then(function () { lectorZX = lectorZX || crearLectorZX(); }).catch(function () {});
+    return {
+      tipo: 'js',
+      detectar: async function (canvas, ctx) {
+        var img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        if (root.jsQR) { var q = root.jsQR(img.data, img.width, img.height, { inversionAttempts: 'attemptBoth' }); if (q && q.data) return q.data; }
+        return lectorZX ? lectorZX(img) : null;
+      }
+    };
+  }
+  /** Para pruebas: decodifica una imagen (ImageData) con jsQR y ZXing. */
+  async function decodificarImagen(img) {
+    await cargarScript(RUTA_JSQR, 'jsQR').catch(function () {});
+    await cargarScript(RUTA_ZXING, 'ZXing');
+    lectorZX = lectorZX || crearLectorZX();
+    var q = root.jsQR ? root.jsQR(img.data, img.width, img.height, { inversionAttempts: 'attemptBoth' }) : null;
+    return q && q.data ? q.data : lectorZX(img);
+  }
+
+  function mensajeCamara(e) {
+    var n = e && e.name;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return 'Este navegador no permite usar la cámara (se necesita HTTPS). Escribe el código.';
+    if (n === 'NotAllowedError' || n === 'SecurityError') return 'No hay permiso para usar la cámara. Actívalo en la configuración del navegador o escribe el código.';
+    if (n === 'NotFoundError' || n === 'OverconstrainedError') return 'No se encontró una cámara. Escribe el código.';
+    if (n === 'NotReadableError') return 'La cámara está ocupada por otra app. Ciérrala o escribe el código.';
+    return 'No se pudo abrir la cámara. Escribe el código.';
+  }
+
+  /**
+   * Abre el lector. Resuelve con { texto, manual } o null si se cancela.
+   * opciones: { titulo, ayuda, etiquetaManual }
+   */
+  function escanear(opciones) {
+    opciones = opciones || {};
     var dlg = document.createElement('dialog');
-    dlg.className = 'dlg dlg-qr';
-    dlg.innerHTML = '<h3>Escanear QR de la máquina</h3><div class="qr-marco"><video playsinline muted></video></div>' +
-      '<p class="nota">Apunta la cámara al código QR de la máquina.</p><div class="acciones"><button type="button" class="btn">Cancelar</button></div>';
+    dlg.className = 'dlg dlg-escaner';
+    dlg.innerHTML =
+      '<div class="esc-cab"><h3>' + esc(opciones.titulo || 'Escanear código') + '</h3>' +
+      '<button type="button" class="btn-cerrar" data-a="cancelar" aria-label="Cerrar">✕</button></div>' +
+      '<div class="esc-visor"><video playsinline muted autoplay></video>' +
+        '<div class="esc-guia" aria-hidden="true"><span></span></div>' +
+        '<p class="esc-estado">Abriendo la cámara…</p></div>' +
+      '<p class="nota esc-ayuda">' + esc(opciones.ayuda || 'Coloca el código QR o de barras dentro del recuadro.') + '</p>' +
+      '<form class="esc-manual"><label>' + esc(opciones.etiquetaManual || 'O escribe el código') +
+        '<span class="fila-campo"><input name="codigo" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done">' +
+        '<button type="submit" class="btn btn-prim">Usar</button></span></label><p class="error-campo" hidden></p></form>';
     document.body.appendChild(dlg);
-    var video = dlg.querySelector('video'), lienzo = document.createElement('canvas'), ctx = lienzo.getContext('2d', { willReadFrequently: true });
-    var flujo = null, activo = true;
-    function cerrar(res, fin) { activo = false; if (flujo) flujo.getTracks().forEach(function (t) { t.stop(); }); dlg.close(); dlg.remove(); fin(res); }
-    return new Promise(function (ok, mal) {
-      dlg.querySelector('button').onclick = function () { cerrar(null, ok); };
-      dlg.addEventListener('cancel', function (e) { e.preventDefault(); cerrar(null, ok); });
+    var video = dlg.querySelector('video'), estado = dlg.querySelector('.esc-estado'), guia = dlg.querySelector('.esc-guia');
+    var lienzo = document.createElement('canvas'), ctx = lienzo.getContext('2d', { willReadFrequently: true });
+    var flujo = null, activo = true, detector = null, ocupado = false, temporizador = null;
+
+    return new Promise(function (ok) {
+      function cerrar(res) {
+        if (!activo) return; activo = false; clearTimeout(temporizador);
+        if (flujo) flujo.getTracks().forEach(function (t) { t.stop(); });
+        try { dlg.close(); } catch (e) { /* ya cerrado */ }
+        dlg.remove(); ok(res);
+      }
+      function sinCamara(e) {
+        estado.textContent = mensajeCamara(e); estado.classList.add('esc-error'); guia.hidden = true;
+        dlg.querySelector('.esc-visor').classList.add('sin-camara');
+        dlg.querySelector('.esc-manual input').focus();
+      }
+      dlg.querySelector('[data-a="cancelar"]').onclick = function () { cerrar(null); };
+      dlg.addEventListener('cancel', function (e) { e.preventDefault(); cerrar(null); });
+      dlg.querySelector('.esc-manual').onsubmit = function (e) {
+        e.preventDefault();
+        var v = this.elements.codigo.value.trim(), err = this.querySelector('.error-campo');
+        if (!v) { err.hidden = false; err.textContent = 'Escribe el código.'; return; }
+        if (v.length > 200) { err.hidden = false; err.textContent = 'El código es demasiado largo.'; return; }
+        cerrar({ texto: v, manual: true });
+      };
       dlg.showModal();
-      navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }).then(function (s) {
-        flujo = s; video.srcObject = s; video.play();
-        (function ciclo() {
-          if (!activo) return;
-          if (video.readyState >= 2 && video.videoWidth) {
-            lienzo.width = video.videoWidth; lienzo.height = video.videoHeight;
-            ctx.drawImage(video, 0, 0);
-            var img = ctx.getImageData(0, 0, lienzo.width, lienzo.height);
-            var r = root.jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
-            if (r && r.data) { if (navigator.vibrate) navigator.vibrate(80); return cerrar(r.data, ok); }
-          }
-          requestAnimationFrame(ciclo);
-        })();
-      }).catch(function () { activo = false; dlg.close(); dlg.remove(); mal(new Error('No se pudo abrir la cámara. Revisa el permiso del navegador.')); });
+
+      // Recorta del video solo lo que está dentro del recuadro guía (más rápido y más preciso).
+      function cuadro() {
+        var vw = video.videoWidth, vh = video.videoHeight, c = video.getBoundingClientRect(), g = guia.getBoundingClientRect();
+        var e = Math.max(c.width / vw, c.height / vh), ox = (vw * e - c.width) / 2, oy = (vh * e - c.height) / 2;
+        var sx = Math.max(0, (g.left - c.left + ox) / e), sy = Math.max(0, (g.top - c.top + oy) / e);
+        return { sx: sx, sy: sy, sw: Math.min(vw - sx, g.width / e), sh: Math.min(vh - sy, g.height / e) };
+      }
+      async function ciclo() {
+        if (!activo) return;
+        if (!ocupado && detector && video.readyState >= 2 && video.videoWidth) {
+          ocupado = true;
+          try {
+            var q = cuadro(), w = Math.round(q.sw), h = Math.round(q.sh);
+            if (w > 20 && h > 20) {
+              var k = Math.min(1, 900 / w); lienzo.width = Math.round(w * k); lienzo.height = Math.round(h * k);
+              ctx.drawImage(video, q.sx, q.sy, q.sw, q.sh, 0, 0, lienzo.width, lienzo.height);
+              var t = await detector.detectar(lienzo, ctx);
+              if (t) { if (navigator.vibrate) navigator.vibrate(80); guia.classList.add('esc-ok'); return setTimeout(function () { cerrar({ texto: String(t).trim(), manual: false }); }, 150); }
+            }
+          } catch (e) { /* cuadro sin código */ }
+          ocupado = false;
+        }
+        temporizador = setTimeout(ciclo, 120);
+      }
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return sinCamara(null);
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false })
+        .then(async function (s) {
+          if (!activo) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
+          flujo = s; video.srcObject = s; await video.play().catch(function () {});
+          estado.textContent = 'Buscando código…';
+          detector = await crearDetector();
+          ciclo();
+        })
+        .catch(sinCamara);
     });
   }
 
-  root.QR = { codigo: codigo, serie: serie, escanear: escanear };
+  root.QR = { codigo: codigo, serie: serie, escanear: escanear, decodificarImagen: decodificarImagen, RUTA_ZXING: RUTA_ZXING };
 })(self);

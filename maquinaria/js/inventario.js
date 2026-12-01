@@ -1,74 +1,185 @@
 /*
- * inventario.js — Módulo 2: Inventario de máquinas.
- * - Consulta (todos): lista, búsqueda por serie/QR/Asset/línea, filtros, escanear QR, ficha e historial.
- * - Administración (es_admin): agregar, editar, dar de baja, importar el Excel de inventario.
- * - Sin conexión: muestra la última copia descargada.
+ * inventario.js — Módulo 2: Inventario de máquinas (pensado primero para el celular).
+ * - Ver: lista, búsqueda, filtros (tipo, estado, línea, área, relevo), escanear QR/barras, ficha con
+ *   último mantenimiento (sistema de mantenimiento, solo lectura), último escaneo y últimas 5 ubicaciones.
+ * - Registrar escaneo (ver o usar): guarda fecha, hora, máquina y ubicación; funciona sin internet.
+ * - Usar: agregar, editar e importar el Excel. Lo guardado sin internet queda pendiente y se sincroniza solo.
  */
 (function (root) {
   'use strict';
   var LS_INV = 'maquinaria.inventario.v1';
+  var LS_MANT = 'maquinaria.mantenimiento.v1';
+  var LS_ESC = 'maquinaria.escaneos.v1';
   var TABLA = 'maquinas';
-  var CAMPOS = ['asset_id', 'qr', 'serie', 'tipo', 'grupo', 'fabricante', 'modelo', 'linea', 'estacion', 'estado', 'es_relevo', 'notas', 'extra'];
+  var CAMPOS = ['asset_id', 'qr', 'serie', 'tipo', 'grupo', 'fabricante', 'modelo', 'linea', 'estacion', 'estado', 'es_relevo', 'notas', 'extra',
+    'area', 'maquina_especial', 'especial_operacion', 'especial_estilo', 'especial_linea'];
+  var AREAS = [['COSTURA', 'Costura'], ['PLOTTER', 'Plotter'], ['SERIGRAFIA', 'Serigrafía'], ['BORDADO', 'Bordado'], ['CORTE', 'Corte'], ['SUBLIMADO', 'Sublimado'], ['STAGING', 'Staging']];
+  var NOMBRE_AREA = {}; AREAS.forEach(function (a) { NOMBRE_AREA[a[0]] = a[1]; });
   var ETIQUETAS = {
     asset_id: 'Asset ID', qr: 'QR', serie: 'Serie', tipo: 'Tipo de máquina', grupo: 'Grupo', fabricante: 'Fabricante',
-    modelo: 'Modelo', linea: 'Línea / ubicación', estacion: 'Estación', estado: 'Estado', es_relevo: 'Máquina de relevo (PIT)', notas: 'Notas'
+    modelo: 'Modelo', linea: 'Línea / ubicación', estacion: 'Estación', estado: 'Estado', es_relevo: 'Máquina de relevo (PIT)', notas: 'Notas',
+    area: 'Área', maquina_especial: 'Máquina especial', especial_operacion: 'Operación', especial_estilo: 'Estilo', especial_linea: 'Línea (máquina especial)'
   };
   // Encabezados del Excel → campo. Lo que no esté aquí se guarda en "extra".
   var COLUMNAS_EXCEL = {
     'ASSET ID': 'asset_id', 'ASSET': 'asset_id', 'QR': 'qr', 'SERIE': 'serie', 'TIPO DE MAQUINA': 'tipo', 'TIPO': 'tipo',
     'GRUPO': 'grupo', 'FABRICANTE': 'fabricante', 'MODEL': 'modelo', 'MODELO': 'modelo', 'HOME LOCATION': 'linea',
     'LINEA': 'linea', 'UBICACION': 'linea', 'STATION': 'estacion', 'ESTACION': 'estacion', 'ESTADO': 'estado',
-    'GRUPO DE MAQUINA': 'grupo'
+    'GRUPO DE MAQUINA': 'grupo', 'AREA': 'area', 'MAQUINA ESPECIAL': 'maquina_especial', 'OPERACION': 'especial_operacion', 'ESTILO': 'especial_estilo'
   };
   // Columnas del Excel que no se guardan (cambian en cada exportación y no describen la máquina).
   var COLUMNAS_IGNORAR = ['ACTUALIZADO POR ULTIMA VEZ'];
-  /** Fecha de Excel (número de serie) → "AAAA-MM-DD" o "AAAA-MM-DD HH:MM". */
-  function fechaExcel(v) {
-    var n = Number(v);
-    if (!/^\d+(\.\d+)?$/.test(String(v)) || n < 20000 || n > 80000) return v;
-    var iso = new Date(Math.round((n - 25569) * 86400) * 1000).toISOString();
-    return iso.slice(11, 19) === '00:00:00' ? iso.slice(0, 10) : iso.slice(0, 10) + ' ' + iso.slice(11, 16);
-  }
   var ESTADOS = ['ACTIVO', 'INACTIVO', 'REPARACION', 'BAJA'];
-  var PAGINA = 100;
+  var PAGINA = 60;
+  var MANT_VIGENCIA_MS = 30 * 60000;
 
   var cache = Nube.leerLS(LS_INV, null) || { fecha: null, filas: [] };
-  var estado = { cargando: false, error: '', filtro: { q: '', tipo: '', estado: '', linea: '', relevo: false }, mostrar: PAGINA };
+  var mant = Nube.leerLS(LS_MANT, null) || { fecha: null, estado: '', mensaje: '', porId: {} };
+  var escCache = Nube.leerLS(LS_ESC, null) || {};
+  var pendientes = { maquinas: [], escaneos: [] };
+  var estado = { cargando: false, error: '', filtro: { q: '', tipo: '', estado: '', linea: '', area: '', relevo: false }, mostrar: PAGINA };
   var cont = null;
 
   // ---------- utilidades ----------
   function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  function sinAcentos(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, ''); }
+  function sinAcentos(s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
   function norm(s) { return sinAcentos(s).toUpperCase().replace(/\s+/g, ' ').trim(); }
   function txt(v) { return v == null ? '' : String(v).trim(); }
   function fechaHora(f) { if (!f) return ''; var d = new Date(f); return isNaN(d) ? '' : d.toLocaleString('es-HN', { dateStyle: 'short', timeStyle: 'short' }); }
-  function uuid() {
-    if (root.crypto && crypto.randomUUID) return crypto.randomUUID();
-    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) { var r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); });
+  function fechaLarga(f) { if (!f) return ''; var d = new Date(f); return isNaN(d) ? '' : d.toLocaleString('es-HN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); }
+  function fechaSola(f) { if (!f) return ''; var d = new Date(String(f).length === 10 ? f + 'T12:00:00' : f); return isNaN(d) ? '' : d.toLocaleDateString('es-HN', { day: 'numeric', month: 'short', year: 'numeric' }); }
+  function hace(f) {
+    var s = (Date.now() - new Date(f).getTime()) / 1000; if (isNaN(s)) return '';
+    if (s < 90) return 'hace un momento'; if (s < 3600) return 'hace ' + Math.round(s / 60) + ' min';
+    if (s < 86400) return 'hace ' + Math.round(s / 3600) + ' h'; return 'hace ' + Math.round(s / 86400) + ' días';
   }
   function nombreMaq(m) { return m.serie || (m.qr ? 'QR ' + QR.codigo(m.qr) : (m.asset_id ? 'Asset ' + QR.codigo(m.asset_id) : 'Sin serie')); }
-  function claseEstado(e) { e = norm(e); return e === 'ACTIVO' ? 'ok' : (e === 'BAJA' ? 'mal' : (e ? 'aviso' : 'gris')); }
-  function guardarCache() { try { Nube.guardarLS(LS_INV, cache); } catch (e) { /* sin espacio: se queda en memoria */ } }
-  function avisoToast(m, tipo) { if (root.App && App.toast) App.toast(m, tipo); else alert(m); }
+  function claseEstado(e) { e = norm(e); return e === 'ACTIVO' ? 'ok' : (e === 'BAJA' || e === 'DESCARTADO' ? 'mal' : (e ? 'aviso' : 'gris')); }
+  function guardarLS(k, v) { try { Nube.guardarLS(k, v); } catch (e) { /* sin espacio: queda en memoria */ } }
+  function guardarCache() { guardarLS(LS_INV, cache); }
+  function toast(m, tipo) { if (root.App && App.toast) App.toast(m, tipo); }
+  function puede() { return Nube.puede('inventario'); }
+  function areaValida(v) { v = norm(v); return NOMBRE_AREA[v] ? v : null; }
+  function textoUbicacion(o) {
+    return [o.area ? NOMBRE_AREA[o.area] || o.area : '', o.linea, o.estacion ? 'Est. ' + o.estacion : ''].filter(Boolean).join(' · ') || 'Sin ubicación';
+  }
+  function dialogo(html, clase) {
+    var d = document.createElement('dialog');
+    d.className = 'dlg ' + (clase || '');
+    d.innerHTML = html;
+    document.body.appendChild(d);
+    d.addEventListener('close', function () { d.remove(); });
+    d.showModal();
+    return d;
+  }
+  function msgError(e) { return e.message === 'sin-sesion' ? 'Inicia sesión de nuevo.' : e.message; }
 
   // ---------- datos ----------
   function lista() { return cache.filas; }
+  function buscarId(id) { return lista().find(function (x) { return x.id === id; }) || null; }
+
+  /** Aplica sobre la copia local los cambios guardados en el celular que aún no llegan al servidor. */
+  async function aplicarPendientes() {
+    try {
+      pendientes.maquinas = await Cola.sinEnviar('maquina');
+      pendientes.escaneos = await Cola.sinEnviar('escaneo');
+    } catch (e) { pendientes = { maquinas: [], escaneos: [] }; }
+    pendientes.maquinas.forEach(function (p) {
+      var m = buscarId(p.objetivo);
+      if (!m) { m = { id: p.objetivo, extra: {}, creado: p.creado }; cache.filas.push(m); }
+      Object.assign(m, p.datos, { _pendiente: p.estado });
+    });
+    pendientes.escaneos.forEach(function (p) {
+      var m = buscarId(p.objetivo); if (!m) return;
+      if (!m.ultimo_escaneo_en || p.datos.escaneado_en > m.ultimo_escaneo_en) {
+        m.ultimo_escaneo_en = p.datos.escaneado_en; m.ultimo_escaneo_por = Nube.email();
+        if (puede()) { ['area', 'linea', 'estacion'].forEach(function (k) { if (p.datos[k]) m[k] = p.datos[k]; }); }
+      }
+    });
+  }
+
   async function descargar() {
     if (estado.cargando) return;
     estado.cargando = true; estado.error = ''; pintar();
     try {
       var filas = await Nube.todas('/rest/v1/' + TABLA + '?select=*&order=tipo.asc.nullslast,serie.asc.nullslast');
       cache = { fecha: new Date().toISOString(), filas: filas };
+      await aplicarPendientes();
       guardarCache();
+      if (!mant.fecha || Date.now() - new Date(mant.fecha) > MANT_VIGENCIA_MS) consultarMantenimiento(lista()).then(pintar);
     } catch (e) {
       estado.error = e.message === 'sin-sesion' ? 'Inicia sesión para ver el inventario.' :
-        (/Sin conexión/.test(e.message) && cache.fecha ? 'Sin conexión: se muestra la última copia descargada.' : e.message);
+        (e.status === 0 && cache.fecha ? 'Sin conexión: se muestra la última copia descargada.' : msgError(e));
+      await aplicarPendientes();
     }
     estado.cargando = false; pintar();
     if (root.App && App.refrescarInicio) App.refrescarInicio();
   }
 
-  /** Busca una máquina por texto escaneado o escrito: Asset ID → QR → serie. Devuelve un arreglo. */
+  // ---------- último mantenimiento (sistema de mantenimiento, solo lectura) ----------
+  /** Consulta el sistema de mantenimiento para las máquinas dadas (en lotes de 500). */
+  async function consultarMantenimiento(maquinas) {
+    if (navigator.onLine === false || !maquinas.length) return;
+    try {
+      for (var i = 0; i < maquinas.length; i += 500) {
+        var lote = maquinas.slice(i, i + 500).map(function (m) { return { id: m.id, asset: m.asset_id || '', qr: m.qr || '', serie: m.serie || '' }; });
+        var r = await Nube.funcion('mantenimiento', { maquinas: lote });
+        var vistos = {};
+        (r.resultados || []).forEach(function (x) { vistos[x.id] = 1; mant.porId[x.id] = { u: x.ultimo_mantenimiento_en || null, p: x.proximo_mantenimiento || null, f: x.frecuencia || null, c: r.consultado_en }; });
+        lote.forEach(function (m) { if (!vistos[m.id]) mant.porId[m.id] = { noEncontrada: true, c: r.consultado_en }; });
+      }
+      if (maquinas.length > 1) mant.fecha = new Date().toISOString();
+      mant.estado = 'ok'; mant.mensaje = '';
+    } catch (e) {
+      mant.estado = e.codigo === 'sin-configurar' || e.codigo === 'sin-consulta' ? 'sin-configurar' : 'error';
+      mant.mensaje = e.status === 0 ? '' : msgError(e);
+    }
+    guardarLS(LS_MANT, mant);
+  }
+  function htmlMantenimiento(m) {
+    var x = mant.porId[m.id];
+    if (x && !x.noEncontrada) {
+      return '<b>' + (x.u ? esc(fechaLarga(x.u)) : 'Sin mantenimientos finalizados') + '</b>' +
+        (x.p ? '<small>Próximo: ' + esc(fechaSola(x.p)) + (x.f ? ' · ' + esc(x.f.toLowerCase()) : '') + '</small>' : '') +
+        '<small class="fuente">Sistema de mantenimiento · consultado ' + esc(hace(x.c)) + '</small>';
+    }
+    if (x && x.noEncontrada) return '<b>No encontrada en el sistema de mantenimiento</b><small class="fuente">Se busca por Asset ID, QR o serie.</small>';
+    if (mant.estado === 'sin-configurar') return '<b>No disponible</b><small class="fuente">Falta configurar la conexión con el sistema de mantenimiento.</small>';
+    if (mant.estado === 'error' && mant.mensaje) return '<b>No disponible</b><small class="fuente">' + esc(mant.mensaje) + '</small>';
+    return '<b>' + (navigator.onLine === false ? 'Sin conexión' : 'Consultando…') + '</b><small class="fuente">Sistema de mantenimiento</small>';
+  }
+
+  // ---------- historial de escaneos ----------
+  async function escaneosDe(m, refrescar) {
+    if (refrescar && navigator.onLine !== false) {
+      try {
+        escCache[m.id] = await Nube.api('GET', '/rest/v1/maquinas_escaneos?select=id,escaneado_en,usuario,area,linea,estacion&maquina_id=eq.' + encodeURIComponent(m.id) + '&order=escaneado_en.desc&limit=5') || [];
+        var ids = Object.keys(escCache); if (ids.length > 300) delete escCache[ids[0]];
+        guardarLS(LS_ESC, escCache);
+      } catch (e) { /* se usa la copia guardada */ }
+    }
+    var locales = (await Cola.sinEnviar('escaneo', m.id)).map(function (p) {
+      return Object.assign({ id: p.id, usuario: Nube.email(), _estado: p.estado, _error: p.error }, p.datos);
+    });
+    var srv = (escCache[m.id] || []).filter(function (s) { return !locales.some(function (l) { return l.id === s.id; }); });
+    return locales.concat(srv).sort(function (a, b) { return String(b.escaneado_en).localeCompare(String(a.escaneado_en)); }).slice(0, 5);
+  }
+  function htmlEscaneos(l) {
+    if (!l.length) return '<p class="nota">Todavía no hay escaneos registrados.</p>';
+    return '<ol class="lista-ubic">' + l.map(function (s, i) {
+      return '<li' + (i === 0 ? ' class="actual"' : '') + '><b>' + esc(textoUbicacion(s)) + '</b>' +
+        '<small>' + esc(fechaLarga(s.escaneado_en)) + ' · ' + esc(String(s.usuario || '').split('@')[0]) +
+        (s._estado ? ' · <span class="estado-sync es-' + s._estado + '">' + esc(nombreEstado(s._estado)) + '</span>' : '') + '</small></li>';
+    }).join('') + '</ol>';
+  }
+  function htmlUltimo(m, l) {
+    var u = m.ultimo_escaneo_en ? { escaneado_en: m.ultimo_escaneo_en, usuario: m.ultimo_escaneo_por } : null;
+    if (l && l[0] && (!u || String(l[0].escaneado_en) > String(u.escaneado_en))) u = l[0];
+    return u ? '<b>' + esc(fechaLarga(u.escaneado_en)) + '</b><small>' + esc(String(u.usuario || '').split('@')[0]) + ' · ' + esc(hace(u.escaneado_en)) + '</small>' : '<b>Nunca</b>';
+  }
+  function nombreEstado(e) { return { pendiente: 'pendiente', sincronizando: 'sincronizando', sincronizado: 'sincronizado', error: 'error' }[e] || e; }
+
+  /** Busca una máquina por texto escaneado o escrito: Asset ID → QR → serie. */
   function buscarCodigo(texto) {
     var c = QR.codigo(texto), s = QR.serie(texto), L = lista();
     if (!c) return [];
@@ -84,11 +195,12 @@
       if (f.tipo && norm(m.tipo) !== f.tipo) return false;
       if (f.estado && norm(m.estado || 'SIN ESTADO') !== f.estado) return false;
       if (f.linea && norm(m.linea) !== f.linea) return false;
+      if (f.area && (m.area || 'SIN AREA') !== f.area) return false;
       if (f.relevo && !m.es_relevo) return false;
       if (!q) return true;
       if (qs && m.serie && QR.serie(m.serie).indexOf(qs) >= 0) return true;
       if (qc && ((m.asset_id && QR.codigo(m.asset_id) === qc) || (m.qr && QR.codigo(m.qr) === qc))) return true;
-      return [m.tipo, m.fabricante, m.modelo, m.linea, m.grupo, m.notas].some(function (v) { return v && norm(v).indexOf(q) >= 0; });
+      return [m.tipo, m.fabricante, m.modelo, m.linea, m.grupo, m.notas, m.especial_operacion].some(function (v) { return v && norm(v).indexOf(q) >= 0; });
     });
   }
 
@@ -103,11 +215,9 @@
   }
 
   function resumen() {
-    var L = lista(), r = { total: L.length, activas: 0, inactivas: 0, relevo: 0, tipos: 0 };
-    var t = {};
+    var L = lista(), r = { total: L.length, activas: 0, inactivas: 0, relevo: 0, tipos: 0 }, t = {};
     L.forEach(function (m) {
-      var e = norm(m.estado);
-      if (e === 'ACTIVO') r.activas++; else r.inactivas++;
+      if (norm(m.estado) === 'ACTIVO') r.activas++; else r.inactivas++;
       if (m.es_relevo) r.relevo++;
       if (m.tipo) t[norm(m.tipo)] = 1;
     });
@@ -115,42 +225,45 @@
     return r;
   }
 
-  // ---------- pantalla ----------
+  // ---------- pantalla principal ----------
   function opciones(arr, sel, todos) {
     return '<option value="">' + esc(todos) + '</option>' + arr.map(function (o) {
-      return '<option value="' + esc(o.v) + '"' + (o.v === sel ? ' selected' : '') + '>' + esc(o.v) + ' (' + o.n + ')</option>';
+      return '<option value="' + esc(o.v) + '"' + (o.v === sel ? ' selected' : '') + '>' + esc(o.t || o.v) + ' (' + o.n + ')</option>';
     }).join('');
+  }
+  function opcionesArea() {
+    var c = {}; lista().forEach(function (m) { var k = m.area || 'SIN AREA'; c[k] = (c[k] || 0) + 1; });
+    return AREAS.filter(function (a) { return c[a[0]]; }).map(function (a) { return { v: a[0], t: a[1], n: c[a[0]] }; })
+      .concat(c['SIN AREA'] ? [{ v: 'SIN AREA', t: 'Sin área', n: c['SIN AREA'] }] : []);
   }
 
   function pintar() {
     if (!cont) return;
-    var admin = Nube.puede('inventario'), f = estado.filtro, r = resumen(), res = filtrar();
+    var admin = puede(), f = estado.filtro, r = resumen(), res = filtrar();
     var estadosOpc = valores('estado'); if (lista().some(function (m) { return !m.estado; })) estadosOpc.push({ v: 'SIN ESTADO', n: lista().filter(function (m) { return !m.estado; }).length });
+    var nFiltros = ['tipo', 'estado', 'linea', 'area'].filter(function (k) { return f[k]; }).length + (f.relevo ? 1 : 0);
     cont.innerHTML =
-      '<div class="kpis">' +
-        kpi(r.total, 'Máquinas') + kpi(r.activas, 'Activas') + kpi(r.inactivas, 'Otros estados') + kpi(r.relevo, 'De relevo') +
-      '</div>' +
+      '<button id="inv-scan" class="btn btn-prim btn-escanear" type="button"><span aria-hidden="true">⌗</span> Escanear máquina</button>' +
+      '<div class="kpis">' + kpi(r.total, 'Máquinas') + kpi(r.activas, 'Activas') + kpi(r.inactivas, 'Otros estados') + kpi(r.relevo, 'De relevo') + '</div>' +
       '<div class="card">' +
-        '<div class="fila-busqueda">' +
-          '<input id="inv-q" type="search" placeholder="Buscar serie, QR, Asset ID, línea, modelo…" value="' + esc(f.q) + '" autocomplete="off">' +
-          '<button id="inv-scan" class="btn btn-prim" type="button">Escanear QR</button>' +
-        '</div>' +
+        '<label class="solo-lector" for="inv-q">Buscar</label>' +
+        '<input id="inv-q" type="search" placeholder="Buscar serie, QR, Asset ID, línea…" value="' + esc(f.q) + '" autocomplete="off" enterkeyhint="search">' +
+        '<details class="filtros-plegables"' + (nFiltros ? ' open' : '') + '><summary>Filtros' + (nFiltros ? ' (' + nFiltros + ')' : '') + '</summary>' +
         '<div class="filtros">' +
+          '<select id="inv-area" aria-label="Área">' + opciones(opcionesArea(), f.area, 'Todas las áreas') + '</select>' +
           '<select id="inv-tipo" aria-label="Tipo">' + opciones(valores('tipo'), f.tipo, 'Todos los tipos') + '</select>' +
           '<select id="inv-estado" aria-label="Estado">' + opciones(estadosOpc, f.estado, 'Todos los estados') + '</select>' +
           '<select id="inv-linea" aria-label="Línea">' + opciones(valores('linea'), f.linea, 'Todas las líneas') + '</select>' +
           '<label class="chk"><input id="inv-relevo" type="checkbox"' + (f.relevo ? ' checked' : '') + '> Solo relevo</label>' +
-        '</div>' +
-        '<div class="barra-lista">' +
-          '<span class="nota">' + res.length + ' de ' + r.total + ' máquinas' + (cache.fecha ? ' · actualizado ' + esc(fechaHora(cache.fecha)) : '') + '</span>' +
-          '<span class="grupo-btn">' +
-            '<button id="inv-sync" class="btn" type="button"' + (estado.cargando ? ' disabled' : '') + '>' + (estado.cargando ? 'Descargando…' : 'Actualizar') + '</button>' +
-            '<button id="inv-csv" class="btn" type="button">Exportar CSV</button>' +
-            (admin ? '<button id="inv-nueva" class="btn" type="button">+ Nueva</button><button id="inv-importar" class="btn" type="button">Importar Excel</button>' : '') +
-          '</span>' +
+        '</div></details>' +
+        '<p class="nota">' + res.length + ' de ' + r.total + ' máquinas' + (cache.fecha ? ' · actualizado ' + esc(fechaHora(cache.fecha)) : '') + '</p>' +
+        '<div class="grupo-btn">' +
+          '<button id="inv-sync" class="btn" type="button"' + (estado.cargando ? ' disabled' : '') + '>' + (estado.cargando ? 'Descargando…' : 'Actualizar') + '</button>' +
+          (admin ? '<button id="inv-nueva" class="btn" type="button">+ Nueva</button><button id="inv-importar" class="btn" type="button">Importar Excel</button>' : '') +
+          '<button id="inv-csv" class="btn" type="button">Exportar CSV</button>' +
         '</div>' +
         (estado.error ? '<p class="alerta">' + esc(estado.error) + '</p>' : '') +
-        (!admin && Nube.email() ? '<p class="nota">Tu usuario solo puede consultar el inventario.</p>' : '') +
+        (!admin && Nube.email() ? '<p class="nota">Tu usuario solo puede consultar el inventario y registrar escaneos.</p>' : '') +
       '</div>' +
       '<ul class="lista-maq">' + res.slice(0, estado.mostrar).map(itemMaq).join('') + '</ul>' +
       (res.length > estado.mostrar ? '<button id="inv-mas" class="btn btn-bloque" type="button">Ver ' + Math.min(PAGINA, res.length - estado.mostrar) + ' más</button>' : '') +
@@ -160,9 +273,11 @@
   function kpi(n, t) { return '<div class="kpi"><b>' + n + '</b><span>' + t + '</span></div>'; }
   function itemMaq(m) {
     return '<li><button type="button" class="maq" data-id="' + esc(m.id) + '">' +
-      '<span class="maq-serie">' + esc(nombreMaq(m)) + (m.es_relevo ? ' <em class="tag tag-relevo">Relevo</em>' : '') + '</span>' +
+      '<span class="maq-serie">' + esc(nombreMaq(m)) +
+        (m.es_relevo ? ' <em class="tag tag-relevo">Relevo</em>' : '') + (m.maquina_especial ? ' <em class="tag tag-especial">Especial</em>' : '') +
+        (m._pendiente ? ' <em class="tag tag-pend">' + (m._pendiente === 'error' ? 'Error al sincronizar' : 'Pendiente') + '</em>' : '') + '</span>' +
       '<span class="maq-det">' + esc([m.tipo, m.fabricante, m.modelo].filter(Boolean).join(' · ')) + '</span>' +
-      '<span class="maq-ubi">' + esc([m.linea, m.estacion ? 'Est. ' + m.estacion : ''].filter(Boolean).join(' · ') || 'Sin ubicación') + '</span>' +
+      '<span class="maq-ubi">' + esc(textoUbicacion(m)) + '</span>' +
       '<span class="tag tag-' + claseEstado(m.estado) + '">' + esc(m.estado || 'Sin estado') + '</span>' +
       '</button></li>';
   }
@@ -174,64 +289,152 @@
       clearTimeout(t);
       t = setTimeout(function () { estado.filtro.q = q.value; estado.mostrar = PAGINA; var pos = q.selectionStart; pintar(); var n = cont.querySelector('#inv-q'); n.focus(); n.setSelectionRange(pos, pos); }, 250);
     });
-    ['tipo', 'estado', 'linea'].forEach(function (k) { $('inv-' + k).onchange = function (e) { estado.filtro[k] = e.target.value; estado.mostrar = PAGINA; pintar(); }; });
+    ['tipo', 'estado', 'linea', 'area'].forEach(function (k) { $('inv-' + k).onchange = function (e) { estado.filtro[k] = e.target.value; estado.mostrar = PAGINA; pintar(); }; });
     $('inv-relevo').onchange = function (e) { estado.filtro.relevo = e.target.checked; pintar(); };
-    $('inv-sync').onclick = descargar;
+    $('inv-sync').onclick = function () { mant.fecha = null; descargar(); };
     $('inv-csv').onclick = exportarCSV;
-    $('inv-scan').onclick = escanearYAbrir;
+    $('inv-scan').onclick = escanearMaquina;
     if ($('inv-mas')) $('inv-mas').onclick = function () { estado.mostrar += PAGINA; pintar(); };
     if ($('inv-nueva')) $('inv-nueva').onclick = function () { editar(null); };
     if ($('inv-importar')) $('inv-importar').onclick = importarExcel;
     cont.querySelectorAll('.maq').forEach(function (b) { b.onclick = function () { ficha(b.getAttribute('data-id')); }; });
   }
 
-  async function escanearYAbrir() {
-    var texto;
-    try { texto = await QR.escanear(); } catch (e) { return avisoToast(e.message, 'mal'); }
-    if (!texto) return;
-    var r = buscarCodigo(texto);
-    if (r.length === 1) return ficha(r[0].id);
-    estado.filtro = { q: QR.codigo(texto), tipo: '', estado: '', linea: '', relevo: false };
-    pintar();
-    if (!r.length) avisoToast('No se encontró una máquina con el código ' + QR.codigo(texto) + '.', 'mal');
-    else {
-      cont.querySelector('.lista-maq').innerHTML = r.map(itemMaq).join('');
-      cont.querySelectorAll('.maq').forEach(function (b) { b.onclick = function () { ficha(b.getAttribute('data-id')); }; });
-      avisoToast('Hay ' + r.length + ' máquinas con ese código. Elige una.', 'aviso');
-    }
+  // ---------- escanear máquina → registrar escaneo ----------
+  async function escanearMaquina() {
+    var r = await QR.escanear({ titulo: 'Escanear máquina', ayuda: 'Coloca el QR o código de barras de la máquina dentro del recuadro.', etiquetaManual: 'O escribe Asset ID, QR o serie' });
+    if (!r) return;
+    var encontradas = buscarCodigo(r.texto);
+    if (encontradas.length === 1) return registrarEscaneo(encontradas[0], r.texto);
+    if (encontradas.length > 1) return elegir(encontradas, r.texto);
+    var d = dialogo('<h3>Máquina no encontrada</h3><p>No hay ninguna máquina con el código <b>' + esc(QR.codigo(r.texto)) + '</b>.</p>' +
+      (navigator.onLine === false ? '<p class="nota">Estás sin conexión: se buscó en la última copia descargada.</p>' : '') +
+      '<div class="acciones">' + (puede() ? '<button type="button" class="btn btn-prim" data-a="nueva">Registrar máquina nueva</button>' : '') +
+      '<button type="button" class="btn" data-a="otra">Escanear otra</button><button type="button" class="btn" data-a="cerrar">Cerrar</button></div>');
+    d.querySelector('[data-a="cerrar"]').onclick = function () { d.close(); };
+    d.querySelector('[data-a="otra"]').onclick = function () { d.close(); escanearMaquina(); };
+    var bn = d.querySelector('[data-a="nueva"]');
+    if (bn) bn.onclick = function () {
+      d.close();
+      var c = r.texto.trim(), esUrl = /gkd\.bz\//i.test(c);
+      editar(null, esUrl ? { asset_id: c } : { qr: c });
+    };
+  }
+  function elegir(maquinas, texto) {
+    var d = dialogo('<h3>Hay ' + maquinas.length + ' máquinas con ese código</h3><p class="nota">Elige la correcta. Conviene corregir la etiqueta repetida.</p>' +
+      '<ul class="lista-maq">' + maquinas.map(itemMaq).join('') + '</ul><div class="acciones"><button type="button" class="btn" data-a="cerrar">Cancelar</button></div>');
+    d.querySelector('[data-a="cerrar"]').onclick = function () { d.close(); };
+    d.querySelectorAll('.maq').forEach(function (b) { b.onclick = function () { d.close(); registrarEscaneo(buscarId(b.getAttribute('data-id')), texto); }; });
+  }
+
+  function selectArea(nombre, valor, vacio) {
+    return '<select name="' + nombre + '" id="f-' + nombre + '"><option value="">' + esc(vacio || 'Sin área') + '</option>' +
+      AREAS.map(function (a) { return '<option value="' + a[0] + '"' + (a[0] === valor ? ' selected' : '') + '>' + a[1] + '</option>'; }).join('') + '</select>';
+  }
+  function campoEscaner(nombre, etiqueta, valor, extra) {
+    return '<div class="campo"><label for="f-' + nombre + '">' + etiqueta + '</label>' +
+      '<span class="fila-campo"><input id="f-' + nombre + '" name="' + nombre + '" value="' + esc(valor || '') + '" autocomplete="off" autocapitalize="characters" spellcheck="false"' + (extra || '') + '>' +
+      '<button type="button" class="btn btn-icono-txt" data-escanear="' + nombre + '" aria-label="Escanear ' + esc(etiqueta) + '">📷</button></span>' +
+      '<p class="error-campo" hidden></p></div>';
+  }
+  function enlazarEscaneres(f) {
+    f.querySelectorAll('[data-escanear]').forEach(function (b) {
+      b.onclick = async function () {
+        var n = b.getAttribute('data-escanear'), etiqueta = f.querySelector('label[for="f-' + n + '"]').textContent;
+        var r = await QR.escanear({ titulo: 'Escanear ' + etiqueta.toLowerCase(), etiquetaManual: 'O escribe ' + etiqueta.toLowerCase() });
+        if (r) { var inp = f.elements[n]; inp.value = n === 'estacion' ? r.texto.trim().toUpperCase() : r.texto.trim(); inp.dispatchEvent(new Event('input', { bubbles: true })); }
+      };
+    });
+  }
+
+  async function registrarEscaneo(m, codigoLeido) {
+    var editar_ = puede(), ahora = new Date();
+    var d = dialogo(
+      '<form class="form-maq" novalidate><div class="dlg-cab"><h3>' + esc(nombreMaq(m)) + ' <span class="tag tag-' + claseEstado(m.estado) + '">' + esc(m.estado || 'Sin estado') + '</span></h3>' +
+      '<p class="nota">' + esc([m.tipo, m.fabricante, m.modelo].filter(Boolean).join(' · ')) + '</p></div>' +
+      '<div class="info-grid">' +
+        '<div class="info"><span>Último mantenimiento</span><div data-mant>' + htmlMantenimiento(m) + '</div></div>' +
+        '<div class="info"><span>Último escaneo</span><div data-ult>' + htmlUltimo(m) + '</div></div>' +
+      '</div>' +
+      '<h4>Ubicación donde está ahora</h4>' +
+      '<div class="rejilla">' +
+        '<div class="campo"><label for="f-area">Área</label>' + selectArea('area', m.area) + '</div>' +
+        '<div class="campo"><label for="f-linea">Línea</label><input id="f-linea" name="linea" value="' + esc(m.linea || '') + '" list="dl-linea" autocomplete="off" autocapitalize="characters"><p class="error-campo" hidden></p></div>' +
+        campoEscaner('estacion', 'Estación', m.estacion) +
+      '</div>' +
+      '<datalist id="dl-linea">' + valores('linea').map(function (o) { return '<option value="' + esc(o.v) + '">'; }).join('') + '</datalist>' +
+      (editar_ ? '' : '<p class="nota">La ubicación queda en el historial. Solo quien puede editar el inventario cambia la ubicación de la máquina.</p>') +
+      '<div class="campo"><label for="f-nota">Nota <small>(opcional)</small></label><input id="f-nota" name="nota" maxlength="500" autocomplete="off"></div>' +
+      '<h4>Últimas 5 ubicaciones</h4><div data-hist><p class="nota">Cargando…</p></div>' +
+      '<p class="alerta" hidden></p>' +
+      '<div class="acciones"><button type="submit" class="btn btn-prim">Guardar escaneo</button>' +
+      '<button type="button" class="btn" data-a="ficha">Ver ficha</button><button type="button" class="btn" data-a="cerrar">Cancelar</button></div></form>', 'dlg-completo');
+    var f = d.querySelector('form');
+    enlazarEscaneres(f);
+    d.querySelector('[data-a="cerrar"]').onclick = function () { d.close(); };
+    d.querySelector('[data-a="ficha"]').onclick = function () { d.close(); ficha(m.id); };
+    escaneosDe(m, true).then(function (l) { var h = d.querySelector('[data-hist]'), u = d.querySelector('[data-ult]'); if (h) h.innerHTML = htmlEscaneos(l); if (u) u.innerHTML = htmlUltimo(m, l); });
+    refrescarMantUna(m).then(function () { var x = d.querySelector('[data-mant]'); if (x) x.innerHTML = htmlMantenimiento(m); });
+
+    f.onsubmit = async function (ev) {
+      ev.preventDefault();
+      var al = f.querySelector('.alerta'); al.hidden = true;
+      var datos = {
+        maquina_id: m.id, escaneado_en: ahora.toISOString(), area: areaValida(f.elements.area.value),
+        linea: txt(f.elements.linea.value).toUpperCase() || null, estacion: txt(f.elements.estacion.value).toUpperCase() || null,
+        codigo_leido: codigoLeido ? String(codigoLeido).slice(0, 200) : null, nota: txt(f.elements.nota.value) || null
+      };
+      if (datos.linea && datos.linea.length > 80) return marcarError(f, 'linea', 'Máximo 80 caracteres.');
+      if (datos.estacion && datos.estacion.length > 80) return marcarError(f, 'estacion', 'Máximo 80 caracteres.');
+      var b = f.querySelector('[type="submit"]'); b.disabled = true; b.textContent = 'Guardando…';
+      try {
+        var reg = await Cola.agregar({ tipo: 'escaneo', op: 'registrar', objetivo: m.id, datos: datos, descripcion: 'Escaneo de ' + nombreMaq(m) + ' · ' + textoUbicacion(datos) });
+        m.ultimo_escaneo_en = datos.escaneado_en; m.ultimo_escaneo_por = Nube.email();
+        if (editar_) { ['area', 'linea', 'estacion'].forEach(function (k) { if (datos[k]) m[k] = datos[k]; }); }
+        guardarCache(); d.close(); pintar();
+        toast(reg.estado === 'sincronizado' ? 'Escaneo guardado.' : reg.estado === 'error' ? 'Escaneo guardado en el celular, pero el servidor lo rechazó: ' + reg.error : 'Escaneo guardado en el celular. Se enviará al volver la conexión.', reg.estado === 'error' ? 'mal' : reg.estado === 'sincronizado' ? 'ok' : 'aviso');
+      } catch (e) { al.hidden = false; al.textContent = 'No se pudo guardar en el celular: ' + e.message; b.disabled = false; b.textContent = 'Guardar escaneo'; }
+    };
+  }
+  async function refrescarMantUna(m) {
+    var x = mant.porId[m.id];
+    if (x && Date.now() - new Date(x.c) < 5 * 60000) return;
+    await consultarMantenimiento([m]);
   }
 
   // ---------- ficha ----------
-  function dialogo(html, clase) {
-    var d = document.createElement('dialog');
-    d.className = 'dlg ' + (clase || '');
-    d.innerHTML = html;
-    document.body.appendChild(d);
-    d.addEventListener('close', function () { d.remove(); });
-    d.showModal();
-    return d;
-  }
-
   async function ficha(id) {
-    var m = lista().find(function (x) { return x.id === id; });
+    var m = buscarId(id);
     if (!m) return;
-    var admin = Nube.puede('inventario');
-    var filas = ['serie', 'tipo', 'grupo', 'fabricante', 'modelo', 'linea', 'estacion', 'estado', 'asset_id', 'qr'].map(function (k) {
-      return '<tr><th>' + ETIQUETAS[k] + '</th><td>' + esc(m[k] || '—') + '</td></tr>';
-    }).join('') +
-      '<tr><th>' + ETIQUETAS.es_relevo + '</th><td>' + (m.es_relevo ? 'Sí' : 'No') + '</td></tr>' +
-      (m.notas ? '<tr><th>Notas</th><td>' + esc(m.notas) + '</td></tr>' : '') +
+    var admin = puede();
+    var fila = function (k, v) { return '<tr><th>' + esc(ETIQUETAS[k] || k) + '</th><td>' + v + '</td></tr>'; };
+    var filas = ['serie', 'tipo', 'grupo', 'fabricante', 'modelo'].map(function (k) { return fila(k, esc(m[k] || '—')); }).join('') +
+      fila('area', esc(m.area ? NOMBRE_AREA[m.area] || m.area : '—')) +
+      ['linea', 'estacion', 'estado', 'asset_id', 'qr'].map(function (k) { return fila(k, esc(m[k] || '—')); }).join('') +
+      fila('es_relevo', m.es_relevo ? 'Sí' : 'No') + fila('maquina_especial', m.maquina_especial ? 'Sí' : 'No') +
+      (m.maquina_especial ? fila('especial_operacion', esc(m.especial_operacion || '—')) + fila('especial_estilo', esc(m.especial_estilo || '—')) + fila('especial_linea', esc(m.especial_linea || '—')) : '') +
+      (m.notas ? fila('notas', esc(m.notas)) : '') +
       Object.keys(m.extra || {}).map(function (k) { return '<tr><th>' + esc(k) + '</th><td>' + esc(m.extra[k]) + '</td></tr>'; }).join('') +
       '<tr><th>Creado</th><td>' + esc(fechaHora(m.creado)) + ' ' + esc(m.creado_por || '') + '</td></tr>' +
       (m.modificado ? '<tr><th>Último cambio</th><td>' + esc(fechaHora(m.modificado)) + ' ' + esc(m.modificado_por || '') + '</td></tr>' : '');
     var d = dialogo(
-      '<h3>' + esc(nombreMaq(m)) + ' <span class="tag tag-' + claseEstado(m.estado) + '">' + esc(m.estado || 'Sin estado') + '</span></h3>' +
-      '<table class="tabla-ficha">' + filas + '</table>' +
+      '<div class="dlg-cab"><h3>' + esc(nombreMaq(m)) + ' <span class="tag tag-' + claseEstado(m.estado) + '">' + esc(m.estado || 'Sin estado') + '</span></h3>' +
+      (m._pendiente ? '<p class="alerta-suave">Hay cambios de esta máquina guardados en el celular que todavía no llegan al servidor.</p>' : '') + '</div>' +
+      '<div class="info-grid">' +
+        '<div class="info"><span>Último mantenimiento</span><div data-mant>' + htmlMantenimiento(m) + '</div></div>' +
+        '<div class="info"><span>Último escaneo</span><div data-ult>' + htmlUltimo(m) + '</div></div>' +
+      '</div>' +
+      '<h4>Últimas 5 ubicaciones</h4><div data-hist><p class="nota">Cargando…</p></div>' +
+      '<h4>Datos de la máquina</h4><table class="tabla-ficha">' + filas + '</table>' +
       '<h4>Historial de cambios</h4><div class="historial"><p class="nota">Cargando…</p></div>' +
-      '<div class="acciones">' + (admin ? '<button type="button" class="btn btn-prim" data-a="editar">Editar</button>' : '') +
-      '<button type="button" class="btn" data-a="cerrar">Cerrar</button></div>');
+      '<div class="acciones"><button type="button" class="btn btn-prim" data-a="escaneo">Registrar escaneo</button>' +
+      (admin ? '<button type="button" class="btn" data-a="editar">Editar</button>' : '') +
+      '<button type="button" class="btn" data-a="cerrar">Cerrar</button></div>', 'dlg-completo');
     d.querySelector('[data-a="cerrar"]').onclick = function () { d.close(); };
+    d.querySelector('[data-a="escaneo"]').onclick = function () { d.close(); registrarEscaneo(m, null); };
     if (admin) d.querySelector('[data-a="editar"]').onclick = function () { d.close(); editar(m); };
+    escaneosDe(m, true).then(function (l) { var h = d.querySelector('[data-hist]'), u = d.querySelector('[data-ult]'); if (h) h.innerHTML = htmlEscaneos(l); if (u) u.innerHTML = htmlUltimo(m, l); });
+    refrescarMantUna(m).then(function () { var x = d.querySelector('[data-mant]'); if (x) x.innerHTML = htmlMantenimiento(m); });
     var hist = d.querySelector('.historial');
     try {
       var h = await Nube.api('GET', '/rest/v1/maquinas_historial?maquina_id=eq.' + encodeURIComponent(m.id) + '&order=fecha.desc&limit=50');
@@ -245,74 +448,141 @@
   }
   function fmtValor(v) { if (v === null || v === undefined || v === '') return '(vacío)'; if (typeof v === 'boolean') return v ? 'Sí' : 'No'; if (typeof v === 'object') return JSON.stringify(v); return String(v); }
 
-  // ---------- alta / edición (solo admin) ----------
-  function editar(m) {
-    var nuevo = !m; m = m || { estado: 'ACTIVO', es_relevo: false };
+  // ---------- alta / edición (usar) ----------
+  function marcarError(f, nombre, msg) {
+    var inp = f.elements[nombre], campo = inp && inp.closest('.campo'), p = campo && campo.querySelector('.error-campo');
+    if (inp) { inp.setAttribute('aria-invalid', 'true'); inp.focus(); }
+    if (p) { p.hidden = false; p.textContent = msg; }
+    return false;
+  }
+  function limpiarErrores(f) {
+    f.querySelectorAll('[aria-invalid]').forEach(function (i) { i.removeAttribute('aria-invalid'); });
+    f.querySelectorAll('.error-campo').forEach(function (p) { p.hidden = true; });
+  }
+
+  function editar(m, previo) {
+    var nuevo = !m; m = m || Object.assign({ estado: 'ACTIVO', es_relevo: false, maquina_especial: false }, previo || {});
     var dl = function (campo) { return '<datalist id="dl-' + campo + '">' + valores(campo).map(function (o) { return '<option value="' + esc(o.v) + '">'; }).join('') + '</datalist>'; };
-    var campo = function (k, req) {
-      return '<label>' + ETIQUETAS[k] + (req ? ' *' : '') + '<input name="' + k + '" value="' + esc(m[k] || '') + '" list="dl-' + k + '"' + (req ? ' required' : '') + ' autocomplete="off"></label>';
+    var campo = function (k, req, extra) {
+      return '<div class="campo"><label for="f-' + k + '">' + ETIQUETAS[k] + (req ? ' <b class="req">*</b>' : '') + '</label>' +
+        '<input id="f-' + k + '" name="' + k + '" value="' + esc(m[k] || '') + '" list="dl-' + k + '" autocomplete="off"' + (extra || '') + '>' +
+        '<p class="error-campo" hidden></p></div>';
     };
     var d = dialogo(
-      '<form method="dialog" class="form-maq"><h3>' + (nuevo ? 'Nueva máquina' : 'Editar ' + esc(nombreMaq(m))) + '</h3>' +
-      '<div class="rejilla">' + campo('serie') + campo('tipo', true) + campo('fabricante') + campo('modelo') + campo('grupo') +
-      campo('linea') + campo('estacion') + campo('asset_id') + campo('qr') +
-      '<label>Estado *<select name="estado">' + ESTADOS.concat(ESTADOS.indexOf(norm(m.estado)) < 0 && m.estado ? [m.estado] : []).map(function (e) {
-        return '<option' + (norm(e) === norm(m.estado) ? ' selected' : '') + '>' + esc(e) + '</option>';
-      }).join('') + '</select></label>' +
-      '<label class="chk"><input type="checkbox" name="es_relevo"' + (m.es_relevo ? ' checked' : '') + '> ' + ETIQUETAS.es_relevo + '</label>' +
-      '</div><label>Notas<textarea name="notas" rows="2">' + esc(m.notas || '') + '</textarea></label>' +
-      dl('tipo') + dl('fabricante') + dl('modelo') + dl('grupo') + dl('linea') + dl('estacion') + '<datalist id="dl-serie"></datalist><datalist id="dl-asset_id"></datalist><datalist id="dl-qr"></datalist>' +
+      '<form class="form-maq" novalidate><div class="dlg-cab"><h3>' + (nuevo ? 'Nueva máquina' : 'Editar ' + esc(nombreMaq(m))) + '</h3>' +
+      '<p class="nota"><b class="req">*</b> obligatorio</p></div>' +
+      '<h4>Identificación</h4><div class="rejilla">' +
+        campo('serie', false, ' autocapitalize="characters" maxlength="80"') +
+        campoEscaner('qr', 'QR', m.qr, ' maxlength="120"') +
+        campoEscaner('asset_id', 'Asset ID', m.asset_id, ' maxlength="120"') +
+      '</div>' +
+      '<h4>Máquina</h4><div class="rejilla">' +
+        campo('tipo', true, ' autocapitalize="characters" maxlength="80"') + campo('fabricante', false, ' maxlength="80"') +
+        campo('modelo', false, ' maxlength="80"') + campo('grupo', false, ' maxlength="80"') +
+        '<div class="campo"><label for="f-estado">Estado <b class="req">*</b></label><select id="f-estado" name="estado">' +
+          ESTADOS.concat(ESTADOS.indexOf(norm(m.estado)) < 0 && m.estado ? [m.estado] : []).map(function (e) {
+            return '<option' + (norm(e) === norm(m.estado) ? ' selected' : '') + '>' + esc(e) + '</option>';
+          }).join('') + '</select></div>' +
+        '<label class="chk campo"><input type="checkbox" name="es_relevo"' + (m.es_relevo ? ' checked' : '') + '> ' + ETIQUETAS.es_relevo + '</label>' +
+      '</div>' +
+      '<h4>Ubicación</h4><div class="rejilla">' +
+        '<div class="campo"><label for="f-area">Áreas</label>' + selectArea('area', m.area) + '</div>' +
+        campo('linea', false, ' autocapitalize="characters" maxlength="80"') +
+        campoEscaner('estacion', 'Estación', m.estacion, ' maxlength="80"') +
+      '</div>' +
+      '<h4>Máquina especial</h4>' +
+      '<div class="campo"><label for="f-maquina_especial">¿Es máquina especial?</label>' +
+        '<select id="f-maquina_especial" name="maquina_especial"><option value="no"' + (m.maquina_especial ? '' : ' selected') + '>No</option><option value="si"' + (m.maquina_especial ? ' selected' : '') + '>Sí</option></select></div>' +
+      '<fieldset class="rejilla grupo-especial"' + (m.maquina_especial ? '' : ' hidden') + '><legend class="solo-lector">Datos de la máquina especial</legend>' +
+        campo('especial_operacion', true, ' maxlength="120"') + campo('especial_estilo', false, ' maxlength="80"') +
+        campo('especial_linea', true, ' autocapitalize="characters" maxlength="80" list="dl-linea"') +
+      '</fieldset>' +
+      '<div class="campo"><label for="f-notas">Notas</label><textarea id="f-notas" name="notas" rows="2" maxlength="1000">' + esc(m.notas || '') + '</textarea></div>' +
+      dl('tipo') + dl('fabricante') + dl('modelo') + dl('grupo') + dl('linea') + dl('serie') + '<datalist id="dl-especial_operacion"></datalist><datalist id="dl-especial_estilo"></datalist><datalist id="dl-especial_linea"></datalist>' +
       '<p class="alerta" hidden></p>' +
-      '<div class="acciones"><button type="submit" class="btn btn-prim">Guardar</button><button type="button" class="btn" data-a="cancelar">Cancelar</button></div></form>');
+      '<div class="acciones"><button type="submit" class="btn btn-prim">Guardar</button><button type="button" class="btn" data-a="cancelar">Cancelar</button></div></form>', 'dlg-completo');
     var form = d.querySelector('form'), alerta = d.querySelector('.alerta');
+    // El campo Línea de la máquina especial usa la lista de líneas
+    form.elements.especial_linea.setAttribute('list', 'dl-linea');
+    enlazarEscaneres(form);
+    form.elements.maquina_especial.onchange = function () { form.querySelector('.grupo-especial').hidden = this.value !== 'si'; };
+    form.addEventListener('input', function (e) { if (e.target.hasAttribute('aria-invalid')) { e.target.removeAttribute('aria-invalid'); var p = e.target.closest('.campo') && e.target.closest('.campo').querySelector('.error-campo'); if (p) p.hidden = true; } });
     d.querySelector('[data-a="cancelar"]').onclick = function () { d.close(); };
+
     form.onsubmit = async function (e) {
       e.preventDefault();
+      limpiarErrores(form); alerta.hidden = true;
       var o = {};
-      ['serie', 'tipo', 'fabricante', 'modelo', 'grupo', 'linea', 'estacion', 'asset_id', 'qr', 'notas'].forEach(function (k) { o[k] = txt(form.elements[k].value) || null; });
-      ['serie', 'tipo', 'fabricante', 'grupo', 'linea'].forEach(function (k) { if (o[k]) o[k] = o[k].toUpperCase(); });
+      ['serie', 'tipo', 'fabricante', 'modelo', 'grupo', 'linea', 'estacion', 'asset_id', 'qr', 'notas', 'especial_operacion', 'especial_estilo', 'especial_linea'].forEach(function (k) { o[k] = txt(form.elements[k].value) || null; });
+      ['serie', 'tipo', 'fabricante', 'grupo', 'linea', 'estacion', 'especial_linea'].forEach(function (k) { if (o[k]) o[k] = o[k].replace(/\s+/g, ' ').toUpperCase(); });
       o.estado = form.elements.estado.value; o.es_relevo = form.elements.es_relevo.checked;
-      if (!o.serie && !o.asset_id && !o.qr) { alerta.hidden = false; alerta.textContent = 'Escribe al menos la serie, el Asset ID o el QR.'; return; }
+      o.area = areaValida(form.elements.area.value);
+      o.maquina_especial = form.elements.maquina_especial.value === 'si';
+      if (!o.maquina_especial) { o.especial_operacion = null; o.especial_estilo = null; o.especial_linea = null; }
+      // Validaciones (el servidor también valida área y largos)
+      if (!o.tipo) return marcarError(form, 'tipo', 'Escribe el tipo de máquina.');
+      if (!o.serie && !o.asset_id && !o.qr) { marcarError(form, 'serie', 'Escribe al menos la serie, el QR o el Asset ID.'); return; }
+      if (o.maquina_especial && !o.especial_operacion) return marcarError(form, 'especial_operacion', 'Escribe la operación de la máquina especial.');
+      if (o.maquina_especial && !o.especial_linea) return marcarError(form, 'especial_linea', 'Escribe la línea de la máquina especial.');
       var dup = lista().filter(function (x) {
         return x.id !== m.id && ((o.asset_id && x.asset_id && QR.codigo(x.asset_id) === QR.codigo(o.asset_id)) || (o.qr && x.qr && QR.codigo(x.qr) === QR.codigo(o.qr)));
       });
       if (dup.length && !confirm('El Asset ID o QR ya lo tiene ' + dup.map(nombreMaq).join(', ') + '. ¿Guardar de todos modos?')) return;
       var btn = form.querySelector('[type="submit"]'); btn.disabled = true; btn.textContent = 'Guardando…';
       try {
-        var res;
-        if (nuevo) { o.id = uuid(); res = await Nube.api('POST', '/rest/v1/' + TABLA, o, { Prefer: 'return=representation' }); }
-        else res = await Nube.api('PATCH', '/rest/v1/' + TABLA + '?id=eq.' + encodeURIComponent(m.id), o, { Prefer: 'return=representation' });
-        var fila = res && res[0];
-        if (!fila) throw new Error('Tu usuario no tiene permiso para editar el inventario.');
-        var i = cache.filas.findIndex(function (x) { return x.id === fila.id; });
-        if (i >= 0) cache.filas[i] = fila; else cache.filas.push(fila);
+        var id = nuevo ? Cola.uuid() : m.id;
+        var reg = await Cola.agregar({ tipo: 'maquina', op: nuevo ? 'crear' : 'editar', objetivo: id, datos: o, descripcion: (nuevo ? 'Nueva máquina ' : 'Cambios en ') + (o.serie || o.qr || o.asset_id) });
+        var fila = buscarId(id);
+        if (!fila) { fila = { id: id, extra: {}, creado: new Date().toISOString(), creado_por: Nube.email() }; cache.filas.push(fila); }
+        Object.assign(fila, o, { _pendiente: reg.estado === 'sincronizado' ? undefined : reg.estado });
         guardarCache(); d.close(); pintar();
-        avisoToast('Máquina ' + nombreMaq(fila) + ' guardada.', 'ok');
+        toast(reg.estado === 'sincronizado' ? 'Máquina ' + nombreMaq(fila) + ' guardada.' :
+          reg.estado === 'error' ? 'Guardada en el celular, pero el servidor la rechazó: ' + reg.error :
+          'Guardada en el celular. Se enviará al volver la conexión.', reg.estado === 'sincronizado' ? 'ok' : reg.estado === 'error' ? 'mal' : 'aviso');
       } catch (err) {
-        alerta.hidden = false; alerta.textContent = err.message === 'sin-sesion' ? 'Inicia sesión de nuevo.' : err.message;
+        alerta.hidden = false; alerta.textContent = 'No se pudo guardar en el celular: ' + err.message;
         btn.disabled = false; btn.textContent = 'Guardar';
       }
     };
   }
 
-  // ---------- importar Excel (solo admin) ----------
+  // Cuando un registro de la cola llega al servidor, se actualiza la copia local con lo que devolvió.
+  Cola.alSincronizarRegistro(function (reg, filaServidor) {
+    if (reg.tipo === 'maquina' && filaServidor) {
+      var i = cache.filas.findIndex(function (x) { return x.id === filaServidor.id; });
+      if (i >= 0) cache.filas[i] = filaServidor; else cache.filas.push(filaServidor);
+      guardarCache();
+    }
+    if (reg.tipo === 'escaneo') delete escCache[reg.objetivo];
+    clearTimeout(tRepintar);
+    tRepintar = setTimeout(function () { aplicarPendientes().then(pintar); }, 300);
+  });
+  var tRepintar = null;
+
+  // ---------- importar Excel (usar) ----------
   function elegirArchivo() {
     return new Promise(function (ok) {
       var i = document.createElement('input'); i.type = 'file'; i.accept = '.xlsx';
       i.onchange = function () { ok(i.files[0] || null); }; i.click();
     });
   }
-
-  /** Convierte filas del Excel en máquinas. Devuelve { maquinas, sinMapear, hoja }. */
+  /** Fecha de Excel (número de serie) → "AAAA-MM-DD" o "AAAA-MM-DD HH:MM". */
+  function fechaExcel(v) {
+    var n = Number(v);
+    if (!/^\d+(\.\d+)?$/.test(String(v)) || n < 20000 || n > 80000) return v;
+    var iso = new Date(Math.round((n - 25569) * 86400) * 1000).toISOString();
+    return iso.slice(11, 19) === '00:00:00' ? iso.slice(0, 10) : iso.slice(0, 10) + ' ' + iso.slice(11, 16);
+  }
+  /** Convierte filas del Excel en máquinas. Devuelve { maquinas, sinMapear, hoja, avisos }. */
   function leerMaquinas(filas, hoja) {
     var iCab = filas.findIndex(function (f) { return f.some(function (c) { return norm(c) === 'SERIE'; }); });
     if (iCab < 0) throw new Error('No se encontró la fila de encabezados (debe tener una columna SERIE).');
     var cab = filas[iCab].map(function (c) { return norm(c); });
     var mapa = cab.map(function (c) { return COLUMNAS_EXCEL[c] || null; });
-    var usados = {};
+    var usados = {}, avisos = [];
     mapa.forEach(function (k, i) { if (k) { if (usados[k]) mapa[i] = null; else usados[k] = 1; } });
     var maquinas = [];
-    filas.slice(iCab + 1).forEach(function (f) {
+    filas.slice(iCab + 1).forEach(function (f, n) {
       if (!f.some(function (c) { return txt(c); })) return;
       var m = { extra: {} };
       cab.forEach(function (c, i) {
@@ -322,10 +592,17 @@
       });
       if (m.serie === '0') m.serie = null;
       ['serie', 'tipo', 'fabricante', 'grupo', 'linea', 'estado'].forEach(function (k) { if (m[k]) m[k] = m[k].replace(/\s+/g, ' ').toUpperCase(); });
+      if ('area' in m) {
+        var a = areaValida(m.area);
+        if (m.area && !a) avisos.push('Fila ' + (iCab + n + 2) + ': área "' + m.area + '" no está en la lista; se deja sin área.');
+        m.area = a;
+      }
+      if ('maquina_especial' in m) m.maquina_especial = !!(m.maquina_especial && m.maquina_especial !== '.');
+      ['especial_operacion', 'especial_estilo'].forEach(function (k) { if (k in m && m[k] === '.') m[k] = null; });
       if (!m.serie && !m.asset_id && !m.qr) return;
       maquinas.push(m);
     });
-    return { maquinas: maquinas, hoja: hoja, sinMapear: cab.filter(function (c, i) { return c && !mapa[i] && COLUMNAS_IGNORAR.indexOf(c) < 0; }) };
+    return { maquinas: maquinas, hoja: hoja, avisos: avisos, sinMapear: cab.filter(function (c, i) { return c && !mapa[i] && COLUMNAS_IGNORAR.indexOf(c) < 0; }) };
   }
 
   /** Empareja con el inventario actual: Asset ID → QR → serie+tipo. */
@@ -337,16 +614,19 @@
       if (x.serie) (porSerie[QR.serie(x.serie) + '|' + norm(x.tipo)] = porSerie[QR.serie(x.serie) + '|' + norm(x.tipo)] || []).push(x);
     });
     var usados = {}, plan = { nuevas: [], cambios: [], iguales: 0, avisos: [] };
-    maquinas.forEach(function (m, n) {
+    var comparar = ['asset_id', 'qr', 'serie', 'tipo', 'grupo', 'fabricante', 'modelo', 'linea', 'estacion', 'estado', 'area', 'maquina_especial', 'especial_operacion', 'especial_estilo'];
+    maquinas.forEach(function (m) {
       var cand = (m.asset_id && porAsset[QR.codigo(m.asset_id)]) || (m.qr && porQR[QR.codigo(m.qr)]) ||
         (m.serie && porSerie[QR.serie(m.serie) + '|' + norm(m.tipo)]) || [];
       cand = cand.filter(function (x) { return !usados[x.id]; });
       var ex = cand[0];
-      if (!ex) { m.id = uuid(); m.estado = m.estado || 'ACTIVO'; plan.nuevas.push(m); return; }
+      if (!ex) { m.id = Cola.uuid(); m.estado = m.estado || 'ACTIVO'; plan.nuevas.push(m); return; }
       usados[ex.id] = true;
       var cambio = {};
-      ['asset_id', 'qr', 'serie', 'tipo', 'grupo', 'fabricante', 'modelo', 'linea', 'estacion', 'estado'].forEach(function (k) {
-        if (k in m && txt(m[k]) !== txt(ex[k]) && !(k === 'estado' && !m[k])) cambio[k] = m[k];
+      comparar.forEach(function (k) {
+        if (!(k in m)) return;
+        if (k === 'maquina_especial') { if (!!m[k] !== !!ex[k]) cambio[k] = !!m[k]; return; }
+        if (txt(m[k]) !== txt(ex[k]) && !(k === 'estado' && !m[k])) cambio[k] = m[k];
       });
       if (JSON.stringify(m.extra || {}) !== JSON.stringify(ex.extra || {})) cambio.extra = m.extra;
       if (Object.keys(cambio).length) { cambio.id = ex.id; plan.cambios.push({ antes: ex, cambio: cambio }); } else plan.iguales++;
@@ -361,6 +641,7 @@
   }
 
   async function importarExcel() {
+    if (navigator.onLine === false) return toast('Para importar el Excel se necesita internet.', 'mal');
     var archivo = await elegirArchivo();
     if (!archivo) return;
     var plan, info;
@@ -371,7 +652,8 @@
       var r = await XlsxLeer.filas(buf, hoja);
       info = leerMaquinas(r.filas, r.hoja);
       plan = planificar(info.maquinas);
-    } catch (e) { return avisoToast('No se pudo leer el Excel: ' + e.message, 'mal'); }
+      plan.avisos = info.avisos.concat(plan.avisos);
+    } catch (e) { return toast('No se pudo leer el Excel: ' + e.message, 'mal'); }
     var ejemplos = plan.cambios.slice(0, 8).map(function (c) {
       return '<li><b>' + esc(nombreMaq(c.antes)) + '</b>: ' + esc(Object.keys(c.cambio).filter(function (k) { return k !== 'id'; }).map(function (k) {
         return (ETIQUETAS[k] || k) + (k === 'extra' ? '' : ' ' + fmtValor(c.antes[k]) + ' → ' + fmtValor(c.cambio[k]));
@@ -391,15 +673,15 @@
     d.querySelector('[data-a="ok"]').onclick = async function () {
       var b = this, alerta = d.querySelector('.alerta'); b.disabled = true;
       try {
-        var lotes = [];
-        for (var i = 0; i < plan.nuevas.length; i += 200) lotes.push({ metodo: 'POST', filas: plan.nuevas.slice(i, i + 200) });
         var hechos = 0, total = plan.nuevas.length + plan.cambios.length;
-        for (var j = 0; j < lotes.length; j++) {
+        for (var i = 0; i < plan.nuevas.length; i += 200) {
           b.textContent = 'Importando ' + hechos + ' de ' + total + '…';
-          await Nube.api('POST', '/rest/v1/' + TABLA, lotes[j].filas.map(function (m) {
-            var o = {}; CAMPOS.concat(['id']).forEach(function (k) { if (k in m) o[k] = m[k]; }); if (!('es_relevo' in o)) o.es_relevo = false; return o;
-          }), { Prefer: 'return=minimal' });
-          hechos += lotes[j].filas.length;
+          var lote = plan.nuevas.slice(i, i + 200);
+          await Nube.api('POST', '/rest/v1/' + TABLA + '?on_conflict=id', lote.map(function (m) {
+            var o = {}; CAMPOS.concat(['id']).forEach(function (k) { if (k in m) o[k] = m[k]; });
+            if (!('es_relevo' in o)) o.es_relevo = false; if (!('maquina_especial' in o)) o.maquina_especial = false; return o;
+          }), { Prefer: 'resolution=merge-duplicates,return=minimal' });
+          hechos += lote.length;
         }
         for (var k = 0; k < plan.cambios.length; k++) {
           if (k % 10 === 0) b.textContent = 'Importando ' + hechos + ' de ' + total + '…';
@@ -408,10 +690,10 @@
           hechos++;
         }
         d.close();
-        avisoToast('Inventario importado: ' + plan.nuevas.length + ' nuevas, ' + plan.cambios.length + ' actualizadas.', 'ok');
-        descargar();
+        toast('Inventario importado: ' + plan.nuevas.length + ' nuevas, ' + plan.cambios.length + ' actualizadas.', 'ok');
+        mant.fecha = null; descargar();
       } catch (e) {
-        alerta.hidden = false; alerta.textContent = (e.message === 'sin-sesion' ? 'Inicia sesión de nuevo.' : e.message) + ' Lo ya importado se conserva; puedes volver a importar el mismo archivo.';
+        alerta.hidden = false; alerta.textContent = msgError(e) + ' Lo ya importado se conserva; puedes volver a importar el mismo archivo.';
         b.disabled = false; b.textContent = 'Reintentar';
         descargar();
       }
@@ -421,10 +703,10 @@
   // ---------- exportar ----------
   function exportarCSV() {
     var res = filtrar();
-    var cols = ['serie', 'tipo', 'grupo', 'fabricante', 'modelo', 'linea', 'estacion', 'estado', 'es_relevo', 'asset_id', 'qr', 'notas', 'modificado', 'modificado_por'];
+    var cols = ['serie', 'tipo', 'grupo', 'fabricante', 'modelo', 'area', 'linea', 'estacion', 'estado', 'es_relevo', 'maquina_especial', 'especial_operacion', 'especial_estilo', 'especial_linea', 'asset_id', 'qr', 'ultimo_escaneo_en', 'notas', 'modificado', 'modificado_por'];
     var celda = function (v) { v = v == null ? '' : (typeof v === 'boolean' ? (v ? 'SI' : 'NO') : String(v)); return /[",;\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-    var csv = '﻿' + cols.map(function (c) { return celda(ETIQUETAS[c] || c); }).join(',') + '\n' +
-      res.map(function (m) { return cols.map(function (c) { return celda(m[c]); }).join(','); }).join('\n');
+    var csv = String.fromCharCode(0xFEFF) + cols.map(function (c) { return celda(ETIQUETAS[c] || (c === 'ultimo_escaneo_en' ? 'Último escaneo' : c)); }).join(',') + ',Último mantenimiento\n' +
+      res.map(function (m) { var x = mant.porId[m.id]; return cols.map(function (c) { return celda(m[c]); }).join(',') + ',' + celda(x && x.u ? x.u : ''); }).join('\n');
     var a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     a.download = 'inventario-maquinas-' + new Date().toISOString().slice(0, 10) + '.csv';
@@ -432,8 +714,11 @@
   }
 
   root.Inventario = {
-    montar: function (el) { cont = el; pintar(); if (Nube.nivel('inventario') >= 1 && (!cache.fecha || Date.now() - new Date(cache.fecha) > 60000)) descargar(); },
-    pintar: pintar, descargar: descargar, resumen: resumen, buscarCodigo: buscarCodigo, lista: lista,
+    montar: function (el) {
+      cont = el; aplicarPendientes().then(pintar); pintar();
+      if (Nube.nivel('inventario') >= 1 && (!cache.fecha || Date.now() - new Date(cache.fecha) > 60000)) descargar();
+    },
+    pintar: pintar, descargar: descargar, resumen: resumen, buscarCodigo: buscarCodigo, lista: lista, AREAS: AREAS,
     // expuestos para pruebas
     _leerMaquinas: leerMaquinas, _planificar: planificar
   };

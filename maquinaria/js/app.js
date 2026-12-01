@@ -4,7 +4,7 @@
  */
 (function (root) {
   'use strict';
-  var VERSION = 'v1.1.0';
+  var VERSION = 'v1.2.0';
   var VISTAS = {
     inicio: { titulo: 'Maquinaria', sub: 'Pinehurst MFG' },
     inventario: { titulo: 'Inventario', sub: 'Módulo 2', montar: function (el) { Inventario.montar(el); } },
@@ -99,7 +99,7 @@
         b.disabled = true; b.textContent = 'Entrando…'; al.hidden = true;
         try {
           await Nube.iniciarSesion(f.elements.correo.value.trim(), f.elements.clave.value);
-          d.close(); toast('Sesión iniciada.', 'ok'); actualizar();
+          d.close(); toast('Sesión iniciada.', 'ok'); actualizar(); Cola.sincronizar();
           if (Nube.nivel('inventario') >= 1) Inventario.descargar();
         } catch (err) { al.hidden = false; al.textContent = err.message; b.disabled = false; b.textContent = 'Entrar'; }
       };
@@ -108,6 +108,54 @@
   }
 
   function actualizar() { pintarSesion(); ir(); }
+
+  // ---------- Registros guardados en el celular (sin internet) ----------
+  var NOMBRE_ESTADO = { pendiente: 'Pendiente', sincronizando: 'Sincronizando', sincronizado: 'Sincronizado', error: 'Error' };
+  async function pintarCola() {
+    var b = $('btn-cola'); if (!b) return;
+    var r = await Cola.resumen().catch(function () { return null; });
+    if (!r) { b.hidden = true; return; }
+    var porEnviar = r.pendiente + r.sincronizando;
+    b.hidden = !Nube.email() && !porEnviar && !r.error;
+    b.className = 'pill pill-cola ' + (r.error ? 'pill-mal-fuerte' : porEnviar ? 'pill-aviso' : 'pill-ok');
+    b.textContent = r.error ? '⚠ ' + r.error : r.sincronizando ? '⟳ ' + porEnviar : porEnviar ? '⏳ ' + porEnviar : '✓';
+    b.title = r.error ? r.error + ' con error' : porEnviar ? porEnviar + ' por sincronizar' : 'Todo sincronizado';
+    b.setAttribute('aria-label', 'Registros guardados en el celular: ' + b.title);
+    var panel = document.querySelector('dialog.dlg-cola');
+    if (panel) pintarPanelCola(panel);
+  }
+  async function pintarPanelCola(d) {
+    var l = (await Cola.todos()).reverse(), r = await Cola.resumen();
+    var cuerpo = d.querySelector('.cola-cuerpo');
+    cuerpo.innerHTML =
+      '<p class="nota">' + (navigator.onLine === false ? '<b>Sin conexión.</b> Lo guardado se enviará solo al volver internet.' : 'Con conexión.') +
+      (r.mensaje && navigator.onLine !== false ? ' ' + esc(r.mensaje) : '') + '</p>' +
+      '<div class="cola-resumen">' + ['pendiente', 'sincronizando', 'sincronizado', 'error'].map(function (k) {
+        return '<span class="estado-sync es-' + k + '">' + NOMBRE_ESTADO[k] + ': ' + (r[k] || 0) + '</span>';
+      }).join('') + '</div>' +
+      (l.length ? '<ul class="lista-cola">' + l.map(function (x) {
+        return '<li><div><b>' + esc(x.descripcion || x.tipo) + '</b><small>' + esc(new Date(x.creado).toLocaleString('es-HN', { dateStyle: 'short', timeStyle: 'short' })) +
+          (x.intentos ? ' · ' + x.intentos + ' intento' + (x.intentos > 1 ? 's' : '') : '') + '</small>' +
+          (x.error ? '<small class="error-campo">' + esc(x.error) + '</small>' : '') + '</div>' +
+          '<span class="estado-sync es-' + x.estado + '">' + NOMBRE_ESTADO[x.estado] + '</span>' +
+          (x.estado === 'error' ? '<span class="cola-acc"><button type="button" class="btn" data-reintentar="' + esc(x.id) + '">Reintentar</button>' +
+            '<button type="button" class="btn btn-txt" data-descartar="' + esc(x.id) + '">Descartar</button></span>' : '') + '</li>';
+      }).join('') + '</ul>' : '<p class="vacio">No hay registros guardados en este celular.</p>');
+    cuerpo.querySelectorAll('[data-reintentar]').forEach(function (b) { b.onclick = function () { Cola.reintentar(b.getAttribute('data-reintentar')); }; });
+    cuerpo.querySelectorAll('[data-descartar]').forEach(function (b) {
+      b.onclick = function () { if (confirm('¿Descartar este registro? Se borrará de este celular y no llegará al servidor.')) Cola.descartar(b.getAttribute('data-descartar')); };
+    });
+  }
+  function abrirCola() {
+    var d = document.createElement('dialog'); d.className = 'dlg dlg-cola dlg-completo';
+    d.innerHTML = '<div class="dlg-cab"><h3>Guardado en el celular</h3></div><div class="cola-cuerpo"></div>' +
+      '<div class="acciones"><button type="button" class="btn btn-prim" data-a="sync">Sincronizar ahora</button><button type="button" class="btn" data-a="cerrar">Cerrar</button></div>';
+    document.body.appendChild(d);
+    d.addEventListener('close', function () { d.remove(); });
+    d.querySelector('[data-a="cerrar"]').onclick = function () { d.close(); };
+    d.querySelector('[data-a="sync"]').onclick = function () { Cola.reintentar().then(function () { pintarPanelCola(d); }); };
+    d.showModal(); pintarPanelCola(d);
+  }
   function permisosTexto() {
     if (Nube.esAdmin()) return 'administrador (todos)';
     var p = Nube.perfil() || {}, m = p.modulos || {};
@@ -121,9 +169,12 @@
     $('btn-volver').onclick = function () { location.hash = '#inicio'; };
     $('btn-sesion').onclick = dialogoSesion;
     window.addEventListener('hashchange', ir);
-    window.addEventListener('online', pintarSesion);
-    window.addEventListener('offline', pintarSesion);
-    Nube.alCambiar(function () { pintarSesion(); if (!location.hash || location.hash === '#inicio') refrescarInicio(); });
+    window.addEventListener('online', function () { pintarSesion(); pintarCola(); });
+    window.addEventListener('offline', function () { pintarSesion(); pintarCola(); });
+    $('btn-cola').onclick = abrirCola;
+    Cola.alCambiar(pintarCola);
+    Cola.iniciar().then(pintarCola);
+    Nube.alCambiar(function () { pintarSesion(); pintarCola(); if (!location.hash || location.hash === '#inicio') refrescarInicio(); });
     pintarSesion(); ir();
     if (Nube.email()) {
       // Permisos actualizados en cada apertura (sin conexión se usan los últimos guardados)

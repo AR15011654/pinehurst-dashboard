@@ -126,21 +126,24 @@
     try { return await renovando; } finally { renovando = null; }
   }
 
+  /** Agrega el código HTTP al error (0 = sin conexión) para decidir si se reintenta. */
+  function conEstado(e, status) { e.status = status; return e; }
+
   async function api(metodo, ruta, cuerpo, extra) {
     var c = config();
     var s = await sesionValida();
-    if (!s) throw new Error('sin-sesion');
+    if (!s) throw conEstado(new Error('sin-sesion'), navigator.onLine === false ? 0 : 401);
     var h = { apikey: c.key, Authorization: 'Bearer ' + s.access, 'Content-Type': 'application/json' };
     Object.keys(extra || {}).forEach(function (k) { h[k] = extra[k]; });
     var r;
     try { r = await fetch(c.url + ruta, { method: metodo, headers: h, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) }); }
-    catch (e) { throw new Error('Sin conexión con la base de datos.'); }
-    if (r.status === 401) { cerrarLocal(); throw new Error('sin-sesion'); }
+    catch (e) { throw conEstado(new Error('Sin conexión con la base de datos.'), 0); }
+    if (r.status === 401) { cerrarLocal(); throw conEstado(new Error('sin-sesion'), 401); }
     if (!r.ok) {
       var t = await r.text().catch(function () { return ''; }), msg = t;
       try { var j = JSON.parse(t); msg = j.message || j.hint || t; } catch (e) { /* texto */ }
       if (r.status === 404 || /does not exist|schema cache/i.test(msg)) msg = 'La tabla no existe todavía. Ejecuta el script SQL del módulo en Supabase. (' + msg + ')';
-      throw new Error('Error ' + r.status + ': ' + msg);
+      throw conEstado(new Error('Error ' + r.status + ': ' + msg), r.status);
     }
     if (r.status === 204) return null;
     var txt = await r.text();
@@ -151,16 +154,16 @@
   async function funcion(nombre, cuerpo) {
     var c = config();
     var s = await sesionValida();
-    if (!s) throw new Error('sin-sesion');
+    if (!s) throw conEstado(new Error('sin-sesion'), navigator.onLine === false ? 0 : 401);
     var r;
     try {
       r = await fetch(c.url + '/functions/v1/' + nombre, {
         method: 'POST', headers: { apikey: c.key, Authorization: 'Bearer ' + s.access, 'Content-Type': 'application/json' },
         body: JSON.stringify(cuerpo || {})
       });
-    } catch (e) { throw new Error('Sin conexión con la base de datos.'); }
+    } catch (e) { throw conEstado(new Error('Sin conexión con la base de datos.'), 0); }
     var j = await r.json().catch(function () { return {}; });
-    if (!r.ok) throw new Error(j.error || j.message || ('Error ' + r.status + ' en la función ' + nombre + '.'));
+    if (!r.ok) { var er = conEstado(new Error(j.error || j.message || ('Error ' + r.status + ' en la función ' + nombre + '.')), r.status); er.codigo = j.codigo; throw er; }
     return j;
   }
 
