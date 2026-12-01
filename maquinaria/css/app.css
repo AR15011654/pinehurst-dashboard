@@ -270,3 +270,6 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 
 /* ===== v1.2.3 Desplegables con "Otro" ===== */
 .campo-lista .otro-valor { margin-top: 6px; }
+
+/* ===== v1.2.4 Escáner debajo de Filtros ===== */
+.card .btn-escanear { margin: 10px 0 6px; }
