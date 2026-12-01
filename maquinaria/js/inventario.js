@@ -243,7 +243,6 @@
     var estadosOpc = valores('estado'); if (lista().some(function (m) { return !m.estado; })) estadosOpc.push({ v: 'SIN ESTADO', n: lista().filter(function (m) { return !m.estado; }).length });
     var nFiltros = ['tipo', 'estado', 'linea', 'area'].filter(function (k) { return f[k]; }).length + (f.relevo ? 1 : 0);
     cont.innerHTML =
-      '<button id="inv-scan" class="btn btn-prim btn-escanear" type="button"><span aria-hidden="true">⌗</span> Escanear máquina</button>' +
       '<div class="kpis">' + kpi(r.total, 'Máquinas') + kpi(r.activas, 'Activas') + kpi(r.inactivas, 'Otros estados') + kpi(r.relevo, 'De relevo') + '</div>' +
       '<div class="card">' +
         '<label class="solo-lector" for="inv-q">Buscar</label>' +
@@ -256,6 +255,7 @@
           '<select id="inv-linea" aria-label="Línea">' + opciones(valores('linea'), f.linea, 'Todas las líneas') + '</select>' +
           '<label class="chk"><input id="inv-relevo" type="checkbox"' + (f.relevo ? ' checked' : '') + '> Solo relevo</label>' +
         '</div></details>' +
+        '<button id="inv-scan" class="btn btn-prim btn-escanear" type="button"><span aria-hidden="true">⌗</span> Escanear máquina</button>' +
         '<p class="nota">' + res.length + ' de ' + r.total + ' máquinas' + (cache.fecha ? ' · actualizado ' + esc(fechaHora(cache.fecha)) : '') + '</p>' +
         '<div class="grupo-btn">' +
           '<button id="inv-sync" class="btn" type="button"' + (estado.cargando ? ' disabled' : '') + '>' + (estado.cargando ? 'Descargando…' : 'Actualizar') + '</button>' +
