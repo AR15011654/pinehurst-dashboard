@@ -261,7 +261,7 @@
 
   function pintar() {
     if (!cont) return;
-    var admin = puede(), f = estado.filtro, r = resumen(), res = filtrar();
+    var admin = puede(), jefe = Nube.esAdmin(), f = estado.filtro, r = resumen(), res = filtrar();
     var estadosOpc = valores('estado'); if (lista().some(function (m) { return !m.estado; })) estadosOpc.push({ v: 'SIN ESTADO', n: lista().filter(function (m) { return !m.estado; }).length });
     var nFiltros = ['tipo', 'estado', 'linea', 'area'].filter(function (k) { return f[k]; }).length + (f.relevo ? 1 : 0);
     cont.innerHTML =
@@ -275,11 +275,12 @@
           '<select id="inv-linea" aria-label="Línea">' + opciones(valores('linea'), f.linea, 'Todas las líneas') + '</select>' +
           '<label class="chk"><input id="inv-relevo" type="checkbox"' + (f.relevo ? ' checked' : '') + '> Solo relevo</label>' +
         '</div></details>' +
-        '<div class="grupo-btn">' +
-          '<button id="inv-sync" class="btn" type="button"' + (estado.cargando ? ' disabled' : '') + '>' + (estado.cargando ? 'Descargando…' : 'Actualizar') + '</button>' +
-          (admin ? '<button id="inv-nueva" class="btn" type="button">+ Nueva</button><button id="inv-importar" class="btn" type="button">Importar Excel</button>' : '') +
-          '<button id="inv-csv" class="btn" type="button">Exportar CSV</button>' +
-        '</div>' +
+        // Actualizar, Importar Excel y Exportar CSV: solo administrador. + Nueva: quien puede usar el inventario.
+        (admin || jefe ? '<div class="grupo-btn' + (jefe ? '' : ' grupo-btn-uno') + '">' +
+          (jefe ? '<button id="inv-sync" class="btn" type="button"' + (estado.cargando ? ' disabled' : '') + '>' + (estado.cargando ? 'Descargando…' : 'Actualizar') + '</button>' : '') +
+          (admin ? '<button id="inv-nueva" class="btn" type="button">+ Nueva</button>' : '') +
+          (jefe ? '<button id="inv-importar" class="btn" type="button">Importar Excel</button><button id="inv-csv" class="btn" type="button">Exportar CSV</button>' : '') +
+        '</div>' : '') +
         (estado.error ? '<p class="alerta">' + esc(estado.error) + '</p>' : '') +
         (!admin && Nube.email() ? '<p class="nota">Tu usuario solo puede consultar el inventario y registrar escaneos.</p>' : '') +
         '<label class="solo-lector" for="inv-q">Buscar</label>' +
@@ -314,8 +315,8 @@
     });
     ['tipo', 'estado', 'linea', 'area'].forEach(function (k) { $('inv-' + k).onchange = function (e) { estado.filtro[k] = e.target.value; estado.mostrar = PAGINA; pintar(); }; });
     $('inv-relevo').onchange = function (e) { estado.filtro.relevo = e.target.checked; pintar(); };
-    $('inv-sync').onclick = function () { mant.fecha = null; descargar(); };
-    $('inv-csv').onclick = exportarCSV;
+    if ($('inv-sync')) $('inv-sync').onclick = function () { mant.fecha = null; descargar(); };
+    if ($('inv-csv')) $('inv-csv').onclick = exportarCSV;
     $('inv-scan').onclick = escanearMaquina;
     if ($('inv-mas')) $('inv-mas').onclick = function () { estado.mostrar += PAGINA; pintar(); };
     if ($('inv-nueva')) $('inv-nueva').onclick = function () { editar(null); };
@@ -823,6 +824,7 @@
   }
 
   async function importarExcel() {
+    if (!Nube.esAdmin()) return toast('Solo el administrador puede importar el Excel.', 'aviso');
     if (navigator.onLine === false) return toast('Para importar el Excel se necesita internet.', 'mal');
     var archivo = await elegirArchivo();
     if (!archivo) return;
@@ -884,6 +886,7 @@
 
   // ---------- exportar ----------
   function exportarCSV() {
+    if (!Nube.esAdmin()) return toast('Solo el administrador puede exportar el inventario.', 'aviso');
     var res = filtrar();
     var cols = ['serie', 'tipo', 'grupo', 'fabricante', 'modelo', 'area', 'linea', 'estacion', 'estado', 'es_relevo', 'maquina_especial', 'especial_operacion', 'especial_estilo', 'especial_linea', 'mesa_montaje', 'mesa_pareja', 'asset_id', 'qr', 'ultimo_escaneo_en', 'notas', 'modificado', 'modificado_por'];
     var celda = function (v) { v = v == null ? '' : (typeof v === 'boolean' ? (v ? 'SI' : 'NO') : String(v)); return /[",;\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
