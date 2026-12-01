@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Transfer, inventario de máquinas y auditorías de maquinaria — Pinehurst MFG.">
+  <meta name="theme-color" content="#002B49">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Maquinaria">
+  <title>Pinehurst Maquinaria</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="../medicion-transfer/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="../medicion-transfer/icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header class="barra">
+    <button id="btn-volver" class="btn-icono" type="button" aria-label="Volver al inicio" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <img class="logo" src="../medicion-transfer/img/logo-blanco.png" alt="Pinehurst MFG" width="85" height="38">
+    <div class="titulos">
+      <h1 id="titulo">Maquinaria</h1>
+      <p id="subtitulo">Pinehurst MFG</p>
+    </div>
+    <button id="btn-sesion" class="pill" type="button"></button>
+  </header>
+
+  <main>
+    <!-- ============ INICIO: módulos ============ -->
+    <section id="v-inicio" class="vista">
+      <div id="aviso-sesion"></div>
+      <div class="modulos">
+        <a class="modulo m-transfer" id="lnk-transfer" href="../medicion-transfer/">
+          <span class="m-num">1</span>
+          <span class="m-texto"><b>Transfer</b><small>Cálculo, validación y registro de presión en máquinas Heat Transfer</small></span>
+          <span class="m-stats">Abrir</span>
+        </a>
+        <a class="modulo m-inventario" href="#inventario">
+          <span class="m-num">2</span>
+          <span class="m-texto"><b>Inventario de máquinas</b><small>Todas las máquinas: búsqueda por QR o serie, ubicación y estado</small></span>
+          <span class="m-stats" id="st-inventario"></span>
+        </a>
+        <a class="modulo m-pit" href="#pit">
+          <span class="m-num">3</span>
+          <span class="m-texto"><b>Auditoría de máquinas PIT</b><small>Máquinas de relevo: reemplazos de máquinas dañadas</small></span>
+          <span class="m-stats proximo">En construcción</span>
+        </a>
+        <a class="modulo m-ajustes" href="#ajustes">
+          <span class="m-num">4</span>
+          <span class="m-texto"><b>Auditoría de ajustes de maquinaria</b><small>Verificación de ajustes y parámetros de las máquinas</small></span>
+          <span class="m-stats proximo">En construcción</span>
+        </a>
+      </div>
+      <p class="pie">Pinehurst Maquinaria <span id="version"></span></p>
+    </section>
+
+    <!-- ============ MÓDULO 2: INVENTARIO ============ -->
+    <section id="v-inventario" class="vista" hidden></section>
+
+    <!-- ============ MÓDULOS EN CONSTRUCCIÓN ============ -->
+    <section id="v-pit" class="vista" hidden>
+      <div class="card vacio-grande"><h2>Auditoría de máquinas PIT</h2><p>Este módulo está en construcción.</p>
+        <p class="nota">Las máquinas de relevo ya se pueden marcar en el Inventario con “Máquina de relevo (PIT)”.</p></div>
+    </section>
+    <section id="v-ajustes" class="vista" hidden>
+      <div class="card vacio-grande"><h2>Auditoría de ajustes de maquinaria</h2><p>Este módulo está en construcción.</p></div>
+    </section>
+  </main>
+
+  <div id="toasts" aria-live="polite"></div>
+
+  <script src="js/config.js"></script>
+  <script src="js/nube.js"></script>
+  <script src="js/qr.js"></script>
+  <script src="js/xlsx-leer.js"></script>
+  <script src="js/inventario.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

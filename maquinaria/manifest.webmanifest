@@ -1,0 +1,17 @@
+{
+  "name": "Pinehurst Maquinaria",
+  "short_name": "Maquinaria",
+  "description": "Transfer, inventario de máquinas y auditorías de maquinaria.",
+  "lang": "es",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#002B49",
+  "icons": [
+    { "src": "../medicion-transfer/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "../medicion-transfer/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "../medicion-transfer/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
