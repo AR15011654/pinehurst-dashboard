@@ -18,7 +18,8 @@
   var ETIQUETAS = {
     asset_id: 'Asset ID', qr: 'QR', serie: 'Serie', tipo: 'Tipo de máquina', grupo: 'Grupo', fabricante: 'Fabricante',
     modelo: 'Modelo', linea: 'Línea / ubicación', estacion: 'Estación', estado: 'Estado', es_relevo: 'Máquina de relevo (PIT)', notas: 'Notas',
-    area: 'Área', maquina_especial: 'Máquina especial', especial_operacion: 'Operación', especial_estilo: 'Estilo', especial_linea: 'Línea (máquina especial)'
+    area: 'Área', maquina_especial: 'Máquina especial', especial_operacion: 'Operación', especial_estilo: 'Estilo', especial_linea: 'Línea (máquina especial)',
+    mesa_montaje: 'Mesa (transfer)', mesa_pareja: 'Otra máquina de la mesa'
   };
   // Encabezados del Excel → campo. Lo que no esté aquí se guarda en "extra".
   var COLUMNAS_EXCEL = {
@@ -36,7 +37,7 @@
   var cache = Nube.leerLS(LS_INV, null) || { fecha: null, filas: [] };
   var mant = Nube.leerLS(LS_MANT, null) || { fecha: null, estado: '', mensaje: '', porId: {} };
   var escCache = Nube.leerLS(LS_ESC, null) || {};
-  var pendientes = { maquinas: [], escaneos: [] };
+  var pendientes = { maquinas: [], escaneos: [], mesas: [] };
   var estado = { cargando: false, error: '', filtro: { q: '', tipo: '', estado: '', linea: '', area: '', relevo: false }, mostrar: PAGINA };
   var cont = null;
 
@@ -83,7 +84,8 @@
     try {
       pendientes.maquinas = await Cola.sinEnviar('maquina');
       pendientes.escaneos = await Cola.sinEnviar('escaneo');
-    } catch (e) { pendientes = { maquinas: [], escaneos: [] }; }
+      pendientes.mesas = (await Cola.sinEnviar('mesa')).sort(function (a, b) { return String(a.creado).localeCompare(String(b.creado)); });
+    } catch (e) { pendientes = { maquinas: [], escaneos: [], mesas: [] }; }
     pendientes.maquinas.forEach(function (p) {
       var m = buscarId(p.objetivo);
       if (!m) { m = { id: p.objetivo, extra: {}, creado: p.creado }; cache.filas.push(m); }
@@ -96,6 +98,26 @@
         if (puede()) { ['area', 'linea', 'estacion'].forEach(function (k) { if (p.datos[k]) m[k] = p.datos[k]; }); }
       }
     });
+    pendientes.mesas.forEach(function (p) { if (p.estado !== 'error') aplicarMesaLocal(p.objetivo, p.datos.montaje, p.datos.pareja, p.estado); });
+  }
+
+  // ---------- transfer en la mesa: Individual / Doble ----------
+  function esTransfer(m) { return !!m && /TRANSFER/.test(norm(m.tipo)); }
+  function textoMesa(m) {
+    if (!esTransfer(m)) return '';
+    if (m.mesa_montaje === 'INDIVIDUAL') return 'Individual';
+    if (m.mesa_montaje === 'DOBLE') { var p = buscarId(m.mesa_pareja); return 'Doble con ' + (p ? nombreMaq(p) : 'otra máquina'); }
+    return 'Sin registrar';
+  }
+  /** Igual que el servidor: enlaza las dos máquinas y saca de su mesa anterior a quien corresponda. */
+  function aplicarMesaLocal(aId, montaje, bId, pend) {
+    var a = buscarId(aId), b = bId ? buscarId(bId) : null;
+    if (!a) return;
+    var soltar = function (x) { if (x && x !== a && x !== b) { x.mesa_montaje = null; x.mesa_pareja = null; } };
+    if (a.mesa_pareja && a.mesa_pareja !== bId) soltar(buscarId(a.mesa_pareja));
+    if (b && b.mesa_pareja && b.mesa_pareja !== aId) soltar(buscarId(b.mesa_pareja));
+    a.mesa_montaje = montaje; a.mesa_pareja = montaje === 'DOBLE' ? bId : null;
+    if (b) { b.mesa_montaje = 'DOBLE'; b.mesa_pareja = aId; }
   }
 
   async function descargar() {
@@ -275,6 +297,7 @@
     return '<li><button type="button" class="maq" data-id="' + esc(m.id) + '">' +
       '<span class="maq-serie">' + esc(nombreMaq(m)) +
         (m.es_relevo ? ' <em class="tag tag-relevo">Relevo</em>' : '') + (m.maquina_especial ? ' <em class="tag tag-especial">Especial</em>' : '') +
+        (esTransfer(m) && m.mesa_montaje ? ' <em class="tag tag-mesa">' + (m.mesa_montaje === 'DOBLE' ? 'Mesa doble' : 'Individual') + '</em>' : '') +
         (m._pendiente ? ' <em class="tag tag-pend">' + (m._pendiente === 'error' ? 'Error al sincronizar' : 'Pendiente') + '</em>' : '') + '</span>' +
       '<span class="maq-det">' + esc([m.tipo, m.fabricante, m.modelo].filter(Boolean).join(' · ')) + '</span>' +
       '<span class="maq-ubi">' + esc(textoUbicacion(m)) + '</span>' +
@@ -391,6 +414,97 @@
     });
   }
 
+  function htmlSeccionMesa(m, editable) {
+    if (!editable) {
+      return '<h4>Instalación en la mesa</h4><p class="mesa-actual"><b>' + esc(textoMesa(m)) + '</b></p>' +
+        '<p class="nota">Solo quien puede editar el inventario cambia la instalación en la mesa.</p>';
+    }
+    var op = function (v, t, d) {
+      return '<label class="op-mesa"><input type="radio" name="mesa" value="' + v + '"' + (m.mesa_montaje === v ? ' checked' : '') + '>' +
+        '<span class="op-mesa-ico" aria-hidden="true">' + (v === 'DOBLE' ? '▣▣' : '▣') + '</span><span><b>' + t + '</b><small>' + d + '</small></span></label>';
+    };
+    return '<h4>Instalación en la mesa <b class="req">*</b></h4>' +
+      '<p class="nota">Ahora: <b data-mesa-actual>' + esc(textoMesa(m)) + '</b></p>' +
+      '<div class="mesa-opciones" role="radiogroup" aria-label="Instalación en la mesa">' +
+        op('INDIVIDUAL', 'Individual', '1 transfer en la mesa') + op('DOBLE', 'Doble', '2 transfer en la misma mesa') + '</div>' +
+      '<p class="error-campo" data-error-mesa hidden></p>' +
+      '<div class="mesa-segunda" hidden>' +
+        '<label for="f-segunda">Segunda máquina de la mesa <b class="req">*</b></label>' +
+        '<span class="fila-campo"><input id="f-segunda" name="segunda" placeholder="Escanea o escribe Asset ID, QR o serie" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search">' +
+        '<button type="button" class="btn btn-icono-txt" data-a="esc-segunda" aria-label="Escanear la segunda máquina">📷</button></span>' +
+        '<div class="segunda-info" data-segunda aria-live="polite"></div>' +
+      '</div>';
+  }
+
+  /** Comportamiento de la sección de mesa. Devuelve { validar() } → datos a guardar, o false si falta algo. */
+  function enlazarMesa(f, m) {
+    var caja = f.querySelector('.mesa-segunda'), info = f.querySelector('[data-segunda]'), err = f.querySelector('[data-error-mesa]');
+    var inp = f.elements.segunda, segunda = null, problema = '', ultimo = '';
+    var elegido = function () { var r = f.querySelector('input[name="mesa"]:checked'); return r ? r.value : ''; };
+    var error = function (t) { err.hidden = !t; err.textContent = t || ''; };
+    function pintarSegunda() {
+      problema = '';
+      if (!segunda) { info.innerHTML = ''; return; }
+      var x = segunda, html = '<div class="segunda-maq"><b>' + esc(nombreMaq(x)) + '</b> <span class="tag tag-' + claseEstado(x.estado) + '">' + esc(x.estado || 'Sin estado') + '</span>' +
+        '<small>' + esc([x.tipo, textoUbicacion(x)].filter(Boolean).join(' · ')) + '</small>';
+      if (x.id === m.id) { problema = 'Es la misma máquina que estás registrando. Escanea la otra máquina de la mesa.'; html += '<p class="aviso-mesa mal">✕ ' + problema + '</p>'; }
+      else if (!esTransfer(x)) { problema = nombreMaq(x) + ' no es una máquina transfer (' + (x.tipo || 'sin tipo') + ').'; html += '<p class="aviso-mesa mal">✕ ' + esc(problema) + '</p>'; }
+      else {
+        var estadoTxt = x.mesa_montaje === 'INDIVIDUAL' ? 'Individual' : x.mesa_montaje === 'DOBLE' ? (x.mesa_pareja === m.id ? 'Doble con esta máquina' : 'Doble con ' + (buscarId(x.mesa_pareja) ? nombreMaq(buscarId(x.mesa_pareja)) : 'otra máquina')) : 'Sin registrar';
+        html += '<p class="aviso-mesa">Registrada como: <b>' + esc(estadoTxt) + '</b></p>';
+        if (x.mesa_montaje === 'DOBLE' && x.mesa_pareja === m.id) html += '<p class="aviso-mesa ok">✓ Ya están registradas juntas en esta mesa.</p>';
+        else if (x.mesa_montaje === 'DOBLE' && x.mesa_pareja) html += '<p class="aviso-mesa aviso">⚠ Al guardar, ' + esc(nombreMaq(x)) + ' deja la mesa con ' + esc(buscarId(x.mesa_pareja) ? nombreMaq(buscarId(x.mesa_pareja)) : 'otra máquina') + ' (esa quedará sin registrar).</p>';
+        else if (x.mesa_montaje === 'INDIVIDUAL') html += '<p class="aviso-mesa aviso">⚠ Al guardar, pasa de Individual a Doble.</p>';
+      }
+      info.innerHTML = html + '</div>';
+    }
+    function resolver(texto) {
+      segunda = null; error(''); ultimo = texto;
+      var t = txt(texto);
+      if (!t) { info.innerHTML = ''; return; }
+      var r = buscarCodigo(t);
+      if (!r.length) { info.innerHTML = '<p class="aviso-mesa mal">No se encontró ninguna máquina con <b>' + esc(QR.codigo(t)) + '</b>.</p>'; return; }
+      if (r.length > 1) {
+        info.innerHTML = '<p class="aviso-mesa aviso">Hay ' + r.length + ' máquinas con ese código. Elige la correcta:</p>' +
+          r.map(function (x) { return '<button type="button" class="btn btn-bloque" data-elegir="' + esc(x.id) + '">' + esc(nombreMaq(x) + ' · ' + (x.tipo || '')) + '</button>'; }).join('');
+        info.querySelectorAll('[data-elegir]').forEach(function (b) { b.onclick = function () { segunda = buscarId(b.getAttribute('data-elegir')); inp.value = ultimo = nombreMaq(segunda); pintarSegunda(); }; });
+        return;
+      }
+      segunda = r[0]; pintarSegunda();
+    }
+    function alCambiarOpcion() {
+      error('');
+      caja.hidden = elegido() !== 'DOBLE';
+      if (!caja.hidden && !segunda && !inp.value) setTimeout(function () { inp.focus(); }, 50);
+    }
+    f.querySelectorAll('input[name="mesa"]').forEach(function (r) { r.addEventListener('change', alCambiarOpcion); });
+    var tq = null;
+    inp.addEventListener('input', function () { clearTimeout(tq); tq = setTimeout(function () { resolver(inp.value); }, 350); });
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(tq); resolver(inp.value); } });
+    f.querySelector('[data-a="esc-segunda"]').onclick = async function () {
+      var r = await QR.escanear({ titulo: 'Escanear la segunda máquina', ayuda: 'La otra transfer de la misma mesa.', etiquetaManual: 'O escribe Asset ID, QR o serie' });
+      if (r) { inp.value = r.texto.trim(); resolver(r.texto); }
+    };
+    // Si ya estaba registrada como doble, se muestra su pareja.
+    if (m.mesa_montaje === 'DOBLE' && buscarId(m.mesa_pareja)) { segunda = buscarId(m.mesa_pareja); inp.value = ultimo = nombreMaq(segunda); pintarSegunda(); }
+    alCambiarOpcion();
+
+    return {
+      validar: function () {
+        var v = elegido();
+        if (!v) { error('Elige Individual o Doble.'); f.querySelector('.mesa-opciones').scrollIntoView({ block: 'center' }); return false; }
+        if (v === 'DOBLE') {
+          if (inp.value !== ultimo) { clearTimeout(tq); resolver(inp.value); }
+          if (!segunda) { error('Escanea o escribe la segunda máquina de la mesa.'); inp.focus(); return false; }
+          if (problema) { error(problema); inp.focus(); return false; }
+        }
+        var pareja = v === 'DOBLE' ? segunda.id : null;
+        var igual = m.mesa_montaje === v && (m.mesa_pareja || null) === pareja && (!pareja || (segunda.mesa_montaje === 'DOBLE' && segunda.mesa_pareja === m.id));
+        return { cambia: !igual, pareja: pareja, datos: { montaje: v, pareja: pareja } };
+      }
+    };
+  }
+
   async function registrarEscaneo(m, codigoLeido) {
     var editar_ = puede(), ahora = new Date();
     var d = dialogo(
@@ -407,6 +521,7 @@
         campoEscaner('estacion', 'Estación', m.estacion) +
       '</div>' +
       (editar_ ? '' : '<p class="nota">La ubicación queda en el historial. Solo quien puede editar el inventario cambia la ubicación de la máquina.</p>') +
+      (esTransfer(m) ? htmlSeccionMesa(m, editar_) : '') +
       '<div class="campo"><label for="f-nota">Nota <small>(opcional)</small></label><input id="f-nota" name="nota" maxlength="500" autocomplete="off"></div>' +
       '<h4>Últimas 5 ubicaciones</h4><div data-hist><p class="nota">Cargando…</p></div>' +
       '<p class="alerta" hidden></p>' +
@@ -414,6 +529,7 @@
       '<button type="button" class="btn" data-a="ficha">Ver ficha</button><button type="button" class="btn" data-a="cerrar">Cancelar</button></div></form>', 'dlg-completo');
     var f = d.querySelector('form');
     enlazarEscaneres(f); enlazarListas(f);
+    var mesa = esTransfer(m) && editar_ ? enlazarMesa(f, m) : null;
     d.querySelector('[data-a="cerrar"]').onclick = function () { d.close(); };
     d.querySelector('[data-a="ficha"]').onclick = function () { d.close(); ficha(m.id); };
     escaneosDe(m, true).then(function (l) { var h = d.querySelector('[data-hist]'), u = d.querySelector('[data-ult]'); if (h) h.innerHTML = htmlEscaneos(l); if (u) u.innerHTML = htmlUltimo(m, l); });
@@ -429,13 +545,25 @@
       };
       if (datos.linea && datos.linea.length > 80) return marcarError(f, 'linea', 'Máximo 80 caracteres.');
       if (datos.estacion && datos.estacion.length > 80) return marcarError(f, 'estacion', 'Máximo 80 caracteres.');
+      var mesaDatos = null;
+      if (mesa) { mesaDatos = mesa.validar(); if (mesaDatos === false) return; }
       var b = f.querySelector('[type="submit"]'); b.disabled = true; b.textContent = 'Guardando…';
       try {
         var reg = await Cola.agregar({ tipo: 'escaneo', op: 'registrar', objetivo: m.id, datos: datos, descripcion: 'Escaneo de ' + nombreMaq(m) + ' · ' + textoUbicacion(datos) });
+        var regMesa = null;
+        if (mesaDatos && mesaDatos.cambia) {
+          var otra = mesaDatos.pareja ? buscarId(mesaDatos.pareja) : null;
+          mesaDatos.datos.registrado_en = ahora.toISOString();
+          aplicarMesaLocal(m.id, mesaDatos.datos.montaje, mesaDatos.datos.pareja, 'pendiente');
+          regMesa = await Cola.agregar({ tipo: 'mesa', op: 'registrar', objetivo: m.id, datos: mesaDatos.datos,
+            descripcion: 'Mesa de ' + nombreMaq(m) + ': ' + (otra ? 'Doble con ' + nombreMaq(otra) : 'Individual') });
+        }
         m.ultimo_escaneo_en = datos.escaneado_en; m.ultimo_escaneo_por = Nube.email();
         if (editar_) { ['area', 'linea', 'estacion'].forEach(function (k) { if (datos[k]) m[k] = datos[k]; }); }
         guardarCache(); d.close(); pintar();
-        toast(reg.estado === 'sincronizado' ? 'Escaneo guardado.' : reg.estado === 'error' ? 'Escaneo guardado en el celular, pero el servidor lo rechazó: ' + reg.error : 'Escaneo guardado en el celular. Se enviará al volver la conexión.', reg.estado === 'error' ? 'mal' : reg.estado === 'sincronizado' ? 'ok' : 'aviso');
+        var peor = regMesa && regMesa.estado === 'error' ? regMesa : (regMesa && reg.estado === 'sincronizado' ? regMesa : reg);
+        var queSe = regMesa ? 'Escaneo y mesa (' + (mesaDatos.datos.montaje === 'DOBLE' ? 'doble' : 'individual') + ') guardados' : 'Escaneo guardado';
+        toast(peor.estado === 'sincronizado' ? queSe + '.' : peor.estado === 'error' ? queSe + ' en el celular, pero el servidor lo rechazó: ' + peor.error : queSe + ' en el celular. Se enviará al volver la conexión.', peor.estado === 'error' ? 'mal' : peor.estado === 'sincronizado' ? 'ok' : 'aviso');
       } catch (e) { al.hidden = false; al.textContent = 'No se pudo guardar en el celular: ' + e.message; b.disabled = false; b.textContent = 'Guardar escaneo'; }
     };
   }
@@ -454,6 +582,7 @@
     var filas = ['serie', 'tipo', 'grupo', 'fabricante', 'modelo'].map(function (k) { return fila(k, esc(m[k] || '—')); }).join('') +
       fila('area', esc(m.area ? NOMBRE_AREA[m.area] || m.area : '—')) +
       ['linea', 'estacion', 'estado', 'asset_id', 'qr'].map(function (k) { return fila(k, esc(m[k] || '—')); }).join('') +
+      (esTransfer(m) ? fila('mesa_montaje', esc(textoMesa(m)) + (m.mesa_montaje === 'DOBLE' && buscarId(m.mesa_pareja) ? ' <button type="button" class="enlace" data-a="pareja">Ver</button>' : '')) : '') +
       fila('es_relevo', m.es_relevo ? 'Sí' : 'No') + fila('maquina_especial', m.maquina_especial ? 'Sí' : 'No') +
       (m.maquina_especial ? fila('especial_operacion', esc(m.especial_operacion || '—')) + fila('especial_estilo', esc(m.especial_estilo || '—')) + fila('especial_linea', esc(m.especial_linea || '—')) : '') +
       (m.notas ? fila('notas', esc(m.notas)) : '') +
@@ -476,6 +605,7 @@
     d.querySelector('[data-a="cerrar"]').onclick = function () { d.close(); };
     d.querySelector('[data-a="escaneo"]').onclick = function () { d.close(); registrarEscaneo(m, null); };
     if (admin) d.querySelector('[data-a="editar"]').onclick = function () { d.close(); editar(m); };
+    var bp = d.querySelector('[data-a="pareja"]'); if (bp) bp.onclick = function () { d.close(); ficha(m.mesa_pareja); };
     escaneosDe(m, true).then(function (l) { var h = d.querySelector('[data-hist]'), u = d.querySelector('[data-ult]'); if (h) h.innerHTML = htmlEscaneos(l); if (u) u.innerHTML = htmlUltimo(m, l); });
     refrescarMantUna(m).then(function () { var x = d.querySelector('[data-mant]'); if (x) x.innerHTML = htmlMantenimiento(m); });
     var hist = d.querySelector('.historial');
@@ -483,7 +613,8 @@
       var h = await Nube.api('GET', '/rest/v1/maquinas_historial?maquina_id=eq.' + encodeURIComponent(m.id) + '&order=fecha.desc&limit=50');
       hist.innerHTML = !h || !h.length ? '<p class="nota">Sin cambios registrados.</p>' : '<ul class="lista-hist">' + h.map(function (x) {
         var det = x.accion === 'alta' ? 'Alta en el inventario' : Object.keys(x.despues || {}).map(function (k) {
-          return (ETIQUETAS[k] || k) + ': ' + fmtValor((x.antes || {})[k]) + ' → ' + fmtValor(x.despues[k]);
+          var v = function (val) { if (k === 'mesa_pareja' && val) { var p = buscarId(val); return p ? nombreMaq(p) : 'otra máquina'; } if (k === 'mesa_montaje') return val === 'DOBLE' ? 'Doble' : val === 'INDIVIDUAL' ? 'Individual' : 'Sin registrar'; return fmtValor(val); };
+          return (ETIQUETAS[k] || k) + ': ' + v((x.antes || {})[k]) + ' → ' + v(x.despues[k]);
         }).join('; ');
         return '<li><b>' + esc(fechaHora(x.fecha)) + '</b> ' + esc(x.usuario || '') + '<br>' + esc(det) + '</li>';
       }).join('') + '</ul>';
@@ -597,6 +728,14 @@
       guardarCache();
     }
     if (reg.tipo === 'escaneo') delete escCache[reg.objetivo];
+    if (reg.tipo === 'mesa' && filaServidor && filaServidor.maquinas) {
+      filaServidor.maquinas.forEach(function (f) {
+        var i = cache.filas.findIndex(function (x) { return x.id === f.id; });
+        if (i >= 0) cache.filas[i] = f; else cache.filas.push(f);
+      });
+      guardarCache();
+      if (filaServidor.resultado === 'obsoleto') toast('La instalación en la mesa de ' + nombreMaq(buscarId(reg.objetivo) || {}) + ' no se aplicó: alguien registró un cambio más reciente.', 'aviso');
+    }
     clearTimeout(tRepintar);
     tRepintar = setTimeout(function () { aplicarPendientes().then(pintar); }, 300);
   });
@@ -746,10 +885,10 @@
   // ---------- exportar ----------
   function exportarCSV() {
     var res = filtrar();
-    var cols = ['serie', 'tipo', 'grupo', 'fabricante', 'modelo', 'area', 'linea', 'estacion', 'estado', 'es_relevo', 'maquina_especial', 'especial_operacion', 'especial_estilo', 'especial_linea', 'asset_id', 'qr', 'ultimo_escaneo_en', 'notas', 'modificado', 'modificado_por'];
+    var cols = ['serie', 'tipo', 'grupo', 'fabricante', 'modelo', 'area', 'linea', 'estacion', 'estado', 'es_relevo', 'maquina_especial', 'especial_operacion', 'especial_estilo', 'especial_linea', 'mesa_montaje', 'mesa_pareja', 'asset_id', 'qr', 'ultimo_escaneo_en', 'notas', 'modificado', 'modificado_por'];
     var celda = function (v) { v = v == null ? '' : (typeof v === 'boolean' ? (v ? 'SI' : 'NO') : String(v)); return /[",;\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
     var csv = String.fromCharCode(0xFEFF) + cols.map(function (c) { return celda(ETIQUETAS[c] || (c === 'ultimo_escaneo_en' ? 'Último escaneo' : c)); }).join(',') + ',Último mantenimiento\n' +
-      res.map(function (m) { var x = mant.porId[m.id]; return cols.map(function (c) { return celda(m[c]); }).join(',') + ',' + celda(x && x.u ? x.u : ''); }).join('\n');
+      res.map(function (m) { var x = mant.porId[m.id]; return cols.map(function (c) { if (c === 'mesa_pareja') { var p = m[c] && buscarId(m[c]); return celda(p ? nombreMaq(p) : ''); } return celda(m[c]); }).join(',') + ',' + celda(x && x.u ? x.u : ''); }).join('\n');
     var a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     a.download = 'inventario-maquinas-' + new Date().toISOString().slice(0, 10) + '.csv';

@@ -93,12 +93,20 @@
       if (!f || !f[0]) throw Object.assign(new Error('No se pudo guardar: la máquina no existe o tu usuario no puede editar el inventario.'), { status: 403 });
       return f[0];
     }
+    if (reg.tipo === 'mesa') {
+      // Transfer en la mesa (Individual / Doble). El id del registro evita aplicarlo dos veces.
+      var r = await Nube.api('POST', '/rest/v1/rpc/registrar_mesa_transfer', {
+        p_id: reg.id, p_maquina: reg.objetivo, p_montaje: d.montaje, p_pareja: d.pareja || null, p_registrado_en: d.registrado_en
+      });
+      return r || null;
+    }
     throw Object.assign(new Error('Tipo de registro desconocido.'), { status: 400 });
   }
 
   async function sincronizarAhora() {
     if (!Nube.email()) { ultimoError = 'Inicia sesión para sincronizar.'; avisar(); return; }
-    var lista = (await todos()).filter(function (r) { return r.estado === 'pendiente'; });
+    var lista = (await todos()).filter(function (r) { return r.estado === 'pendiente'; })
+      .sort(function (a, b) { return String(a.creado || '').localeCompare(String(b.creado || '')); }); // en el orden en que se guardaron
     ultimoError = '';
     for (var i = 0; i < lista.length; i++) {
       var reg = lista[i];
