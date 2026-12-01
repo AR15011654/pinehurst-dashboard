@@ -124,7 +124,7 @@
 
   function pintar() {
     if (!cont) return;
-    var admin = Nube.esAdmin(), f = estado.filtro, r = resumen(), res = filtrar();
+    var admin = Nube.puede('inventario'), f = estado.filtro, r = resumen(), res = filtrar();
     var estadosOpc = valores('estado'); if (lista().some(function (m) { return !m.estado; })) estadosOpc.push({ v: 'SIN ESTADO', n: lista().filter(function (m) { return !m.estado; }).length });
     cont.innerHTML =
       '<div class="kpis">' +
@@ -150,7 +150,7 @@
           '</span>' +
         '</div>' +
         (estado.error ? '<p class="alerta">' + esc(estado.error) + '</p>' : '') +
-        (!admin && Nube.email() ? '<p class="nota">Solo el administrador puede agregar o editar máquinas.</p>' : '') +
+        (!admin && Nube.email() ? '<p class="nota">Tu usuario solo puede consultar el inventario.</p>' : '') +
       '</div>' +
       '<ul class="lista-maq">' + res.slice(0, estado.mostrar).map(itemMaq).join('') + '</ul>' +
       (res.length > estado.mostrar ? '<button id="inv-mas" class="btn btn-bloque" type="button">Ver ' + Math.min(PAGINA, res.length - estado.mostrar) + ' más</button>' : '') +
@@ -215,7 +215,7 @@
   async function ficha(id) {
     var m = lista().find(function (x) { return x.id === id; });
     if (!m) return;
-    var admin = Nube.esAdmin();
+    var admin = Nube.puede('inventario');
     var filas = ['serie', 'tipo', 'grupo', 'fabricante', 'modelo', 'linea', 'estacion', 'estado', 'asset_id', 'qr'].map(function (k) {
       return '<tr><th>' + ETIQUETAS[k] + '</th><td>' + esc(m[k] || '—') + '</td></tr>';
     }).join('') +
@@ -283,7 +283,7 @@
         if (nuevo) { o.id = uuid(); res = await Nube.api('POST', '/rest/v1/' + TABLA, o, { Prefer: 'return=representation' }); }
         else res = await Nube.api('PATCH', '/rest/v1/' + TABLA + '?id=eq.' + encodeURIComponent(m.id), o, { Prefer: 'return=representation' });
         var fila = res && res[0];
-        if (!fila) throw new Error('No tienes permiso para guardar (solo administrador).');
+        if (!fila) throw new Error('Tu usuario no tiene permiso para editar el inventario.');
         var i = cache.filas.findIndex(function (x) { return x.id === fila.id; });
         if (i >= 0) cache.filas[i] = fila; else cache.filas.push(fila);
         guardarCache(); d.close(); pintar();
@@ -432,7 +432,7 @@
   }
 
   root.Inventario = {
-    montar: function (el) { cont = el; pintar(); if (Nube.email() && (!cache.fecha || Date.now() - new Date(cache.fecha) > 60000)) descargar(); },
+    montar: function (el) { cont = el; pintar(); if (Nube.nivel('inventario') >= 1 && (!cache.fecha || Date.now() - new Date(cache.fecha) > 60000)) descargar(); },
     pintar: pintar, descargar: descargar, resumen: resumen, buscarCodigo: buscarCodigo, lista: lista,
     // expuestos para pruebas
     _leerMaquinas: leerMaquinas, _planificar: planificar

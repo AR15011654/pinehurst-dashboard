@@ -6,6 +6,8 @@
 (function (root) {
   'use strict';
   var LS_SES = 'transfer.sesion.v1';
+  var LS_PERFIL = 'maquinaria.perfil.v1';
+  var NIVELES = { ver: 1, usar: 2 };
   var oyentes = [];
 
   function leerLS(k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
@@ -18,13 +20,48 @@
       url: String(c.supabaseUrl || '').trim().replace(/\/+$/, ''),
       key: String(c.supabaseAnonKey || '').trim(),
       general: String(c.usuarioGeneral || '').trim().toLowerCase(),
+      dominio: String(c.dominioUsuarios || 'pinehurstmfg.com').trim().toLowerCase(),
       admins: (c.administradores || []).map(function (x) { return String(x).trim().toLowerCase(); })
     };
   }
   // Se lee siempre de localStorage: si Transfer renovó la sesión, aquí se usa la más reciente.
   function sesion() { return leerLS(LS_SES, null); }
   function email() { var s = sesion(); return s && s.email ? s.email : ''; }
-  function esAdmin() { var e = email().toLowerCase(); return !!e && config().admins.indexOf(e) >= 0; }
+  /** "jlopez" → "jlopez@pinehurstmfg.com"; un correo completo se deja igual. */
+  function correoDe(usuario) {
+    var u = String(usuario || '').trim().toLowerCase();
+    return u && u.indexOf('@') < 0 ? u + '@' + config().dominio : u;
+  }
+
+  // ---------- Perfil y permisos por módulo ----------
+  function perfil() {
+    var p = leerLS(LS_PERFIL, null), e = email().toLowerCase();
+    return p && e && p.email === e ? p.perfil : null;
+  }
+  function esAdmin() {
+    var e = email().toLowerCase(); if (!e) return false;
+    if (config().admins.indexOf(e) >= 0) return true;
+    var p = perfil(); return !!(p && p.es_admin && p.activo);
+  }
+  /** Nivel en un módulo: 0 sin acceso · 1 ver · 2 usar. */
+  function nivel(modulo) {
+    if (!email()) return 0;
+    if (esAdmin()) return 2;
+    var p = perfil();
+    if (!p) return 0;
+    if (!p.activo || !p.modulos) return 0;
+    return NIVELES[p.modulos[modulo]] || 0;
+  }
+  function puede(modulo) { return nivel(modulo) >= 2; }
+  async function cargarPerfil() {
+    var e = email().toLowerCase();
+    if (!e) return null;
+    var filas = await api('GET', '/rest/v1/perfiles?select=*&email=eq.' + encodeURIComponent(e));
+    var p = filas && filas[0] ? filas[0] : null;
+    guardarLS(LS_PERFIL, { email: e, perfil: p, fecha: new Date().toISOString() });
+    avisar();
+    return p;
+  }
 
   function guardarSesion(j) {
     var prev = sesion();
@@ -34,10 +71,11 @@
       email: j.user && j.user.email ? j.user.email : (prev && prev.email) || ''
     });
   }
-  function cerrarLocal() { localStorage.removeItem(LS_SES); avisar(); }
+  function cerrarLocal() { localStorage.removeItem(LS_SES); localStorage.removeItem(LS_PERFIL); avisar(); }
 
   async function iniciarSesion(correo, clave) {
     var c = config(), r;
+    correo = correoDe(correo);
     try {
       r = await fetch(c.url + '/auth/v1/token?grant_type=password', {
         method: 'POST', headers: { apikey: c.key, 'Content-Type': 'application/json' },
@@ -47,10 +85,12 @@
     var j = await r.json().catch(function () { return {}; });
     if (!r.ok) {
       var m = j.error_description || j.msg || j.message || '';
-      if (/invalid/i.test(m)) m = 'Correo o contraseña incorrectos.';
+      if (/invalid/i.test(m)) m = 'Usuario o contraseña incorrectos.';
+      if (/banned/i.test(m)) m = 'Este usuario está desactivado. Habla con el administrador.';
       throw new Error(m || 'No se pudo iniciar sesión (' + r.status + ').');
     }
     guardarSesion(j); avisar();
+    try { await cargarPerfil(); } catch (e) { /* se reintenta después */ }
     return email();
   }
 
@@ -107,6 +147,23 @@
     return txt ? JSON.parse(txt) : null;
   }
 
+  /** Llama una función Edge de Supabase (p. ej. "usuarios"). */
+  async function funcion(nombre, cuerpo) {
+    var c = config();
+    var s = await sesionValida();
+    if (!s) throw new Error('sin-sesion');
+    var r;
+    try {
+      r = await fetch(c.url + '/functions/v1/' + nombre, {
+        method: 'POST', headers: { apikey: c.key, Authorization: 'Bearer ' + s.access, 'Content-Type': 'application/json' },
+        body: JSON.stringify(cuerpo || {})
+      });
+    } catch (e) { throw new Error('Sin conexión con la base de datos.'); }
+    var j = await r.json().catch(function () { return {}; });
+    if (!r.ok) throw new Error(j.error || j.message || ('Error ' + r.status + ' en la función ' + nombre + '.'));
+    return j;
+  }
+
   /** Descarga todas las filas de una consulta, en páginas de 1000. */
   async function todas(ruta) {
     var out = [], desde = 0, paso = 1000;
@@ -121,7 +178,8 @@
   window.addEventListener('storage', function (e) { if (e.key === LS_SES) avisar(); });
 
   root.Nube = {
-    config: config, sesion: sesion, email: email, esAdmin: esAdmin,
+    config: config, sesion: sesion, email: email, esAdmin: esAdmin, correoDe: correoDe,
+    perfil: perfil, nivel: nivel, puede: puede, cargarPerfil: cargarPerfil, funcion: funcion,
     iniciarSesion: iniciarSesion, cerrarSesion: cerrarSesion, api: api, todas: todas,
     alCambiar: function (fn) { oyentes.push(fn); },
     leerLS: leerLS, guardarLS: guardarLS
