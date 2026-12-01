@@ -2,17 +2,20 @@
  * sw.js — Guarda la app en el teléfono para usarla sin conexión.
  * Cada vez que publiques cambios, aumenta VERSION.
  */
-var VERSION = 'v1.1.0';
+var VERSION = 'v1.2.0';
 var CACHE = 'maquinaria-' + VERSION;
 var ARCHIVOS = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
-  './js/config.js', './js/nube.js', './js/xlsx-leer.js', './js/qr.js', './js/inventario.js', './js/usuarios.js', './js/app.js',
+  './js/config.js', './js/nube.js', './js/xlsx-leer.js', './js/qr.js', './js/cola.js', './js/inventario.js', './js/usuarios.js', './js/app.js',
   '../medicion-transfer/img/logo-blanco.png', '../medicion-transfer/js/jsQR.js',
   '../medicion-transfer/icons/icon-192.png', '../medicion-transfer/icons/apple-touch-icon.png'
 ];
+// Lector de códigos de barras para iPhone (se guarda para usarlo sin internet)
+var EXTERNOS = ['https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) {
-    return Promise.all(ARCHIVOS.map(function (u) { return c.add(new Request(u, { cache: 'reload' })).catch(function () {}); }));
+    return Promise.all(ARCHIVOS.map(function (u) { return c.add(new Request(u, { cache: 'reload' })).catch(function () {}); })
+      .concat(EXTERNOS.map(function (u) { return c.add(new Request(u, { mode: 'cors' })).catch(function () {}); })));
   }).then(function () { return self.skipWaiting(); }));
 });
 self.addEventListener('activate', function (e) {
@@ -22,7 +25,14 @@ self.addEventListener('activate', function (e) {
 });
 self.addEventListener('fetch', function (e) {
   var req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  if (req.method !== 'GET') return;
+  if (EXTERNOS.indexOf(req.url) >= 0) {
+    e.respondWith(caches.open(CACHE).then(function (c) {
+      return c.match(req.url).then(function (r) { return r || fetch(req).then(function (x) { if (x.ok) c.put(req.url, x.clone()); return x; }); });
+    }));
+    return;
+  }
+  if (new URL(req.url).origin !== self.location.origin) return;
   e.respondWith(caches.open(CACHE).then(function (cache) {
     return cache.match(req, { ignoreSearch: true }).then(function (enCache) {
       var red = fetch(req.url, { cache: 'no-cache' }).then(function (r) { if (r && r.ok) cache.put(req, r.clone()); return r; })
