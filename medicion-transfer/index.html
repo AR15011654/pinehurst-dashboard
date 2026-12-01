@@ -107,6 +107,16 @@
 
       <div class="card resultados" id="cp-paso-res" hidden aria-live="polite">
         <div id="cp-objetivo"></div>
+        <div class="grupo-res" id="cp-teorica-bloque">
+          <h4>Presión teórica sobre el rubber</h4>
+          <div class="campo">
+            <label for="cp-mpa">Presión del manómetro (MPa)</label>
+            <input id="cp-mpa" type="text" inputmode="decimal" autocomplete="off" placeholder="Ej. 0.4">
+          </div>
+          <div id="cp-teorica" aria-live="polite"></div>
+          <p class="formula"><span class="formula-tit">Fórmula</span>Pn = MPa × 145.0377 · F = Pn × π × D² ÷ (4 × 645.16) · P = F × 645.16 ÷ (L × A) · D = 65 mm · L y A del rubber en mm</p>
+          <p class="vacio">Estimación teórica: supone que toda la fuerza del pistón pasa por el área del rubber; no incluye el peso de la plancha ni la fricción. Solo se muestra; no se guarda en los registros.</p>
+        </div>
         <h3>Parámetros</h3>
         <div id="cp-parametros"></div>
         <details class="ayuda-mas">
