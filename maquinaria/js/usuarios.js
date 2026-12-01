@@ -146,11 +146,19 @@
       '<table class="tabla-ficha"><tr><th>Dirección</th><td>' + esc(url) + '</td></tr>' +
       '<tr><th>Usuario</th><td><b>' + esc(usuario) + '</b></td></tr><tr><th>Contraseña</th><td><b>' + esc(clave) + '</b></td></tr></table>' +
       '<p class="nota">En el celular: abrir la dirección → Iniciar sesión → usuario y contraseña. Recomiéndale “Agregar a pantalla de inicio”.</p>' +
-      '<div class="acciones"><button type="button" class="btn" data-a="copiar">Copiar</button><button type="button" class="btn btn-prim" data-a="cerrar">Listo</button></div>');
+      '<label>Correo de la persona <small>(opcional, se puede escribir en Outlook)</small><input name="para" type="email" inputmode="email" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="nombre@pinehurstmfg.com"></label>' +
+      '<p class="alerta" hidden></p>' +
+      '<div class="acciones"><button type="button" class="btn btn-prim" data-a="correo">✉ Enviar por correo</button><button type="button" class="btn" data-a="copiar">Copiar</button><button type="button" class="btn" data-a="cerrar">Listo</button></div>');
     d.querySelector('[data-a="cerrar"]').onclick = function () { d.close(); };
     d.querySelector('[data-a="copiar"]').onclick = function () {
       var t = 'Pinehurst Maquinaria\n' + url + '\nUsuario: ' + usuario + '\nContraseña: ' + clave;
       if (navigator.clipboard) navigator.clipboard.writeText(t).then(function () { toast('Copiado.', 'ok'); });
+    };
+    d.querySelector('[data-a="correo"]').onclick = function () {
+      var para = d.querySelector('[name="para"]').value.trim(), al = d.querySelector('.alerta');
+      if (para && !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(para)) { al.hidden = false; al.textContent = 'El correo no es válido.'; return; }
+      al.hidden = true;
+      location.href = Usuarios.enlaceCorreo(para, url, usuario, clave);
     };
   }
 
@@ -170,5 +178,17 @@
     };
   }
 
-  root.Usuarios = { montar: function (el) { cont = el; pintar(); if (Nube.esAdmin()) cargar(); }, MODULOS: MODULOS };
+  // Correo de acceso: abre Outlook (o el programa de correo) con el mensaje escrito; el administrador lo envía.
+  function enlaceCorreo(para, url, usuario, clave) {
+    var asunto = 'Acceso a Pinehurst Maquinaria';
+    var cuerpo = 'Hola,\n\nYa tienes acceso a la app Pinehurst Maquinaria.\n\n' +
+      'Dirección: ' + url + '\nUsuario: ' + usuario + '\nContraseña: ' + clave + '\n\n' +
+      'Cómo entrar desde el celular:\n1. Abre la dirección en el navegador.\n2. Toca Iniciar sesión y escribe tu usuario y contraseña.\n' +
+      '3. Agrégala a la pantalla de inicio (Android: menú ⋮ → Agregar a pantalla principal; iPhone: Compartir → Agregar a inicio).\n\n' +
+      'No compartas tu contraseña.';
+    return 'mailto:' + encodeURIComponent(para || '').replace(/%40/g, '@') +
+      '?subject=' + encodeURIComponent(asunto) + '&body=' + encodeURIComponent(cuerpo);
+  }
+
+  root.Usuarios = { montar: function (el) { cont = el; pintar(); if (Nube.esAdmin()) cargar(); }, MODULOS: MODULOS, enlaceCorreo: enlaceCorreo };
 })(self);
