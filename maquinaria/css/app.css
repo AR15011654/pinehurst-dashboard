@@ -340,3 +340,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .mesa-actual { margin: 4px 0; }
 :root[data-tema="oscuro"] .op-mesa:has(input:checked) { background: #16283b; }
 :root[data-tema="oscuro"] .tag-mesa { background: #1b2b3f; }
+
+/* ===== v1.3.1 Botones del inventario por permiso ===== */
+.grupo-btn.grupo-btn-uno { display: block; }
+.grupo-btn.grupo-btn-uno .btn { width: 100%; min-height: 48px; }
