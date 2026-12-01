@@ -164,5 +164,13 @@ igual('"" → NaN', Number.isNaN(C.parseNumero('')), true);
 igual('"1.2.3" → NaN', Number.isNaN(C.parseNumero('1.2.3')), true);
 igual('Formato 2 decimales', C.formatear(30.68996), '30.69');
 
+console.log('\n8) Presión teórica sobre el rubber (v3.3)');
+var pt = C.presionTeoricaRubber(0.4, 45, 11);
+igual('0.4 MPa → Pn 58.02 psi', C.formatear(pt.pnPsi), '58.02');
+igual('0.4 MPa, 45×11 mm → F 298.39 lbf', C.formatear(pt.fuerzaLbf), '298.39');
+igual('0.4 MPa, 45×11 mm → 388.91 psi', C.formatear(pt.psi), '388.91');
+igual('0.4 MPa, 45×11 mm → 2.681 MPa', C.formatear(pt.mpaRubber, 3), '2.681');
+igual('Equivale a Pn × área pistón ÷ área rubber', C.formatear(pt.pnPsi * pt.areaPistonMm2 / 495), '388.91');
+
 console.log('\nResultado: ' + (total - fallos) + '/' + total + ' pruebas correctas.');
 process.exit(fallos ? 1 : 0);
