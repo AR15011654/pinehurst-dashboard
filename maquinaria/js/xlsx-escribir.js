@@ -81,7 +81,10 @@
     totN: [8, R.claro, 2, NUMFMTS.entero, '<alignment horizontal="right" vertical="center"/>'],
     totP: [8, R.claro, 2, NUMFMTS.pct, '<alignment horizontal="right" vertical="center"/>'],
     alerta: [11, 0, 1, NUMFMTS.entero, '<alignment horizontal="right" vertical="center"/>'],
-    ok: [9, 0, 1, NUMFMTS.entero, '<alignment horizontal="right" vertical="center"/>']
+    ok: [9, 0, 1, NUMFMTS.entero, '<alignment horizontal="right" vertical="center"/>'],
+    tdSub: [3, 0, 1, 0, '<alignment vertical="center" indent="2"/>'],
+    tdSubN: [3, 0, 1, NUMFMTS.entero, '<alignment horizontal="right" vertical="center"/>'],
+    tdSubP: [3, 0, 1, NUMFMTS.pct, '<alignment horizontal="right" vertical="center"/>']
   };
   var NOMBRES = Object.keys(ESTILOS), IDX = {};
   NOMBRES.forEach(function (n, i) { IDX[n] = i; });
