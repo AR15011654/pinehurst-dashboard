@@ -102,17 +102,19 @@
   }
 
   // ---------- clasificaciones opcionales por tipo de máquina ----------
-  // Lockstitch: tipo de alimentación · Overlock: puntada de seguridad. Ninguna es obligatoria.
+  // Lockstitch: tipo de alimentación (opcional) · Overlock: puntada de seguridad (un solo botón;
+  // si no se marca, se entiende que NO tiene puntada de seguridad).
   function esLockstitch(m) { return !!m && /LOCKSTITCH/.test(norm(m.tipo)); }
   function esOverlock(m) { return !!m && /OVERLOCK/.test(norm(m.tipo)); }
   var CLASIF = [
     { campo: 'alimentacion', titulo: 'Tipo de alimentación', tipo: 'Lockstitch', aplica: esLockstitch, sinReg: 'Alimentación sin registrar',
       opciones: [['COMBINADA', 'Alimentación combinada', '⇄', 'Alim. combinada'], ['IA', 'IA', 'IA', 'IA']] },
-    { campo: 'puntada_seguridad', titulo: 'Puntada de seguridad', tipo: 'Overlock', aplica: esOverlock, sinReg: 'Puntada sin registrar',
-      opciones: [['SI', 'Con puntada de seguridad', '✓', 'Con puntada seg.'], ['NO', 'Sin puntada de seguridad', '✕', 'Sin puntada seg.']] }
+    { campo: 'puntada_seguridad', titulo: 'Puntada de seguridad', tipo: 'Overlock', aplica: esOverlock, casilla: true, porDefecto: 'NO',
+      opciones: [['SI', 'Con puntada de seguridad', '✓', 'Puntada seg.'], ['NO', 'Sin puntada de seguridad', '', '']] }
   ];
   var ALIMENTACION = CLASIF[0].opciones;
-  function nombreClasif(c, v) { var o = c.opciones.filter(function (x) { return x[0] === v; })[0]; return o ? o[1] : 'Sin registrar'; }
+  function valorClasif(c, v) { return v || c.porDefecto || null; }
+  function nombreClasif(c, v) { v = valorClasif(c, v); var o = c.opciones.filter(function (x) { return x[0] === v; })[0]; return o ? o[1] : 'Sin registrar'; }
   function nombreAlim(v) { return nombreClasif(CLASIF[0], v); }
   function clasifDe(m) { return CLASIF.filter(function (c) { return c.aplica(m); }); }
   function htmlSeccionClasif(c, m, editable) {
@@ -120,6 +122,13 @@
     if (!editable) {
       return '<h4>' + c.titulo + '</h4><p class="mesa-actual"><b>' + esc(actual) + '</b></p>' +
         '<p class="nota">Solo quien puede editar el inventario cambia ' + c.titulo.toLowerCase() + '.</p>';
+    }
+    if (c.casilla) {
+      var si = c.opciones[0];
+      return '<h4>' + c.titulo + '</h4>' +
+        '<div class="mesa-opciones" data-clasif="' + c.campo + '" style="grid-template-columns:1fr">' +
+        '<label class="op-mesa"><input type="checkbox" name="' + c.campo + '" value="' + si[0] + '"' + (m[c.campo] === si[0] ? ' checked' : '') + '>' +
+        '<span class="op-mesa-ico" aria-hidden="true">' + si[2] + '</span><span><b>' + si[1] + '</b><small>Si no se marca: sin puntada de seguridad</small></span></label></div>';
     }
     return '<h4>' + c.titulo + ' <small>(opcional)</small></h4>' +
       '<p class="nota">Ahora: <b>' + esc(actual) + '</b></p>' +
@@ -131,7 +140,7 @@
   }
   function htmlSeccionAlim(m, editable) { return clasifDe(m).map(function (c) { return htmlSeccionClasif(c, m, editable); }).join(''); }
   function tagsClasif(m) {
-    return clasifDe(m).map(function (c) { var o = c.opciones.filter(function (x) { return x[0] === m[c.campo]; })[0]; return o ? ' <em class="tag tag-mesa">' + o[3] + '</em>' : ''; }).join('');
+    return clasifDe(m).map(function (c) { var o = c.opciones.filter(function (x) { return x[0] === m[c.campo]; })[0]; return o && o[3] ? ' <em class="tag tag-mesa">' + o[3] + '</em>' : ''; }).join('');
   }
 
   // ---------- transfer en la mesa: Individual / Doble ----------
@@ -585,7 +594,10 @@
       if (datos.estacion && datos.estacion.length > 80) return marcarError(f, 'estacion', 'Máximo 80 caracteres.');
       var mesaDatos = null;
       if (mesa) { mesaDatos = mesa.validar(); if (mesaDatos === false) return; }
-      if (editar_) clasifDe(m).forEach(function (c) { var r = f.querySelector('input[name="' + c.campo + '"]:checked'); if (r) datos[c.campo] = r.value; });
+      if (editar_) clasifDe(m).forEach(function (c) {
+        var r = f.querySelector('input[name="' + c.campo + '"]:checked');
+        if (c.casilla) datos[c.campo] = r ? c.opciones[0][0] : c.porDefecto; else if (r) datos[c.campo] = r.value;
+      });
       var b = f.querySelector('[type="submit"]'); b.disabled = true; b.textContent = 'Guardando…';
       try {
         var reg = await Cola.agregar({ tipo: 'escaneo', op: 'registrar', objetivo: m.id, datos: datos, descripcion: 'Escaneo de ' + nombreMaq(m) + ' · ' + textoUbicacion(datos) });
@@ -811,6 +823,7 @@
           }).join('') + '</select></div>' +
         '<label class="chk campo"><input type="checkbox" name="es_relevo"' + (m.es_relevo ? ' checked' : '') + '> ' + ETIQUETAS.es_relevo + '</label>' +
         CLASIF.map(function (c) {
+          if (c.casilla) return '<label class="chk campo campo-clasif" data-para="' + c.campo + '"' + (c.aplica(m) ? '' : ' hidden') + '><input type="checkbox" name="' + c.campo + '"' + (m[c.campo] === c.opciones[0][0] ? ' checked' : '') + '> ' + c.titulo + ' <small>(' + c.tipo.toLowerCase() + ')</small></label>';
           return '<div class="campo campo-clasif" data-para="' + c.campo + '"' + (c.aplica(m) ? '' : ' hidden') + '><label for="f-' + c.campo + '">' + c.titulo + ' <small>(' + c.tipo.toLowerCase() + ', opcional)</small></label>' +
             '<select id="f-' + c.campo + '" name="' + c.campo + '"><option value="">Sin registrar</option>' +
             c.opciones.map(function (a) { return '<option value="' + a[0] + '"' + (m[c.campo] === a[0] ? ' selected' : '') + '>' + a[1] + '</option>'; }).join('') + '</select></div>';
@@ -861,7 +874,7 @@
       o.area = areaValida(form.elements.area.value);
       o.maquina_especial = form.elements.maquina_especial.value === 'si';
       if (!o.maquina_especial) { o.especial_operacion = null; o.especial_estilo = null; o.especial_linea = null; }
-      CLASIF.forEach(function (c) { o[c.campo] = c.aplica(o) ? (form.elements[c.campo].value || null) : null; });
+      CLASIF.forEach(function (c) { var el = form.elements[c.campo]; o[c.campo] = !c.aplica(o) ? null : c.casilla ? (el.checked ? c.opciones[0][0] : c.porDefecto) : (el.value || null); });
       // Validaciones (el servidor también valida área y largos)
       if (!o.tipo) return marcarError(form, 'tipo', 'Selecciona el tipo de máquina (o elige Otro y escríbelo).');
       if (o.maquina_especial && !o.especial_operacion) return marcarError(form, 'especial_operacion', 'Selecciona la operación (o elige Otro y escríbela).');
@@ -1171,8 +1184,8 @@
         fila([{ v: k, s: 'td', colspan: 2 }, { v: gt.length, s: 'tdN' }, { v: cuentaG(gt, 'ACTIVO'), s: 'tdN' }, { v: cuentaG(gt, 'REPARACION'), s: 'tdN' }, celdaPct(pct(gt.length, g.length))]);
         var sub = esTransfer(gt[0]) ? [['Mesa individual', function (m) { return m.mesa_montaje === 'INDIVIDUAL'; }], ['Mesa doble', function (m) { return m.mesa_montaje === 'DOBLE'; }], ['Mesa sin registrar', function (m) { return m.mesa_montaje !== 'INDIVIDUAL' && m.mesa_montaje !== 'DOBLE'; }]]
           : clasifDe(gt[0]).reduce(function (s, c) {
-            return s.concat(c.opciones.map(function (a) { return [a[1], function (m) { return m[c.campo] === a[0]; }]; }),
-              [[c.sinReg, function (m) { return !c.opciones.some(function (a) { return a[0] === m[c.campo]; }); }]]);
+            return s.concat(c.opciones.map(function (a) { return [a[1], function (m) { return valorClasif(c, m[c.campo]) === a[0]; }]; }),
+              c.casilla ? [] : [[c.sinReg, function (m) { return !c.opciones.some(function (a) { return a[0] === m[c.campo]; }); }]]);
           }, []);
         sub.forEach(function (s) {
           var gs = gt.filter(s[1]); if (!gs.length) return;
@@ -1214,8 +1227,8 @@
       fila([{ v: c.titulo, s: 'thI', colspan: 2 }, { v: 'Cantidad', s: 'th' }, { v: '% de ' + c.tipo.toLowerCase(), s: 'th' }, { v: 'Distribución', s: 'th', colspan: 2 }], 20);
       ini = R.length;
       var reg = 0;
-      c.opciones.map(function (a) { var k = gc.filter(function (m) { return m[c.campo] === a[0]; }).length; reg += k; return [a[1], k]; })
-        .concat([['Sin registrar', gc.length - reg]]).forEach(function (x) {
+      c.opciones.map(function (a) { var k = gc.filter(function (m) { return valorClasif(c, m[c.campo]) === a[0]; }).length; reg += k; return [a[1], k]; })
+        .concat(c.casilla ? [] : [['Sin registrar', gc.length - reg]]).forEach(function (x) {
           fila([{ v: x[0], s: 'td', colspan: 2 }, { v: x[1], s: 'tdN' }, celdaPct(pct(x[1], gTot)), { v: pct(x[1], gTot), s: 'tdP', colspan: 2 }]);
         });
       barras.push({ rango: 'F' + (ini + 1) + ':F' + R.length, color: '0A4A7A', soloBarra: true });
