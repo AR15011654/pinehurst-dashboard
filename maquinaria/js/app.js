@@ -4,7 +4,7 @@
  */
 (function (root) {
   'use strict';
-  var VERSION = 'v1.6.1';
+  var VERSION = 'v1.6.4';
   var VISTAS = {
     inicio: { titulo: 'Maquinaria', sub: 'Pinehurst MFG' },
     inventario: { titulo: 'Inventario', sub: 'Módulo 2', montar: function (el) { Inventario.montar(el); } },
@@ -242,7 +242,23 @@
       Nube.cargarPerfil().then(function () { pintarSesion(); ir(); }, function () { /* sin conexión */ })
         .then(function () { if (Nube.nivel('inventario') >= 1) Inventario.descargar(); });
     }
-    if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});
+    if ('serviceWorker' in navigator && location.protocol === 'https:') {
+      // Actualización automática: busca versión nueva al abrir y al volver a la app; cuando la nueva
+      // versión toma el control, recarga la página (si no hay una ventana abierta con datos a medias).
+      var habiaVersion = !!navigator.serviceWorker.controller, recargando = false;
+      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(function (reg) {
+        reg.update().catch(function () {});
+        document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') reg.update().catch(function () {}); });
+      }).catch(function () {});
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (!habiaVersion || recargando) return;
+        var intentar = function () {
+          if (document.querySelector('dialog[open]')) return setTimeout(intentar, 4000);
+          recargando = true; location.reload();
+        };
+        intentar();
+      });
+    }
   }
 
   root.App = { toast: toast, instalar: instalar, refrescarInicio: function () { if ($('v-inicio') && !$('v-inicio').hidden) refrescarInicio(); } };
