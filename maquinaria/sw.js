@@ -2,11 +2,11 @@
  * sw.js — Guarda la app en el teléfono para usarla sin conexión.
  * Cada vez que publiques cambios, aumenta VERSION.
  */
-var VERSION = 'v1.3.1';
+var VERSION = 'v1.5.0';
 var CACHE = 'maquinaria-' + VERSION;
 var ARCHIVOS = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
-  './js/config.js', './js/nube.js', './js/xlsx-leer.js', './js/qr.js', './js/cola.js', './js/inventario.js', './js/usuarios.js', './js/app.js',
+  './js/config.js', './js/nube.js', './js/xlsx-leer.js', './js/xlsx-escribir.js', './js/qr.js', './js/cola.js', './js/inventario.js', './js/usuarios.js', './js/app.js',
   '../medicion-transfer/img/logo-blanco.png', '../medicion-transfer/js/jsQR.js',
   '../medicion-transfer/icons/icon-192.png', '../medicion-transfer/icons/apple-touch-icon.png'
 ];
