@@ -344,3 +344,19 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 /* ===== v1.3.1 Botones del inventario por permiso ===== */
 .grupo-btn.grupo-btn-uno { display: block; }
 .grupo-btn.grupo-btn-uno .btn { width: 100%; min-height: 48px; }
+
+/* ===== v1.4.0 Asset ID automático y revisión de datos ===== */
+.solo-lectura { padding: 12px; border: 1px dashed var(--borde); border-radius: 10px; background: var(--fondo); font-weight: 600; overflow-wrap: anywhere; }
+.solo-lectura small { font-weight: 400; color: var(--gris); }
+.campo .btn-bloque { margin-top: 6px; }
+.aviso-revision { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; margin: 8px 0; padding: 12px;
+  min-height: 48px; border-radius: 12px; border: 1px solid var(--aviso); background: var(--aviso-f); color: var(--aviso); font: inherit; cursor: pointer; }
+.aviso-revision span { font-size: .85rem; }
+.rev-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+.rev-tab { min-height: 44px; border: 1px solid var(--borde); border-radius: 10px; background: var(--sup, #fff); color: var(--texto); font: inherit; font-size: .85rem; cursor: pointer; padding: 6px; }
+.rev-tab b { display: inline-block; min-width: 22px; padding: 0 6px; border-radius: 999px; background: var(--fondo); }
+.rev-tab.activo { border-color: var(--azul2); box-shadow: 0 0 0 2px var(--azul2) inset; font-weight: 600; }
+.rev-grupo { margin: 10px 0; padding: 10px; border: 1px solid var(--borde); border-radius: 12px; }
+.rev-grupo h4 { margin: 0 0 6px; }
+.rev-item .btn-bloque { margin: 4px 0 10px; }
+:root[data-tema="oscuro"] .aviso-revision { background: var(--aviso-f); }
