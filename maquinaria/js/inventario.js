@@ -19,7 +19,7 @@
     asset_id: 'Asset ID', qr: 'QR', serie: 'Serie', tipo: 'Tipo de máquina', grupo: 'Grupo', fabricante: 'Fabricante',
     modelo: 'Modelo', linea: 'Línea / ubicación', estacion: 'Estación', estado: 'Estado', es_relevo: 'Máquina de relevo (PIT)', notas: 'Notas',
     area: 'Área', maquina_especial: 'Máquina especial', especial_operacion: 'Operación', especial_estilo: 'Estilo', especial_linea: 'Línea (máquina especial)',
-    mesa_montaje: 'Mesa (transfer)', mesa_pareja: 'Otra máquina de la mesa', alimentacion: 'Alimentación (lockstitch)'
+    mesa_montaje: 'Mesa (transfer)', mesa_pareja: 'Otra máquina de la mesa', alimentacion: 'Alimentación (lockstitch)', puntada_seguridad: 'Puntada de seguridad (overlock)'
   };
   // Encabezados del Excel → campo. Lo que no esté aquí se guarda en "extra".
   var COLUMNAS_EXCEL = {
@@ -95,37 +95,43 @@
       var m = buscarId(p.objetivo); if (!m) return;
       if (!m.ultimo_escaneo_en || p.datos.escaneado_en > m.ultimo_escaneo_en) {
         m.ultimo_escaneo_en = p.datos.escaneado_en; m.ultimo_escaneo_por = Nube.email();
-        if (puede()) { ['area', 'linea', 'estacion', 'alimentacion'].forEach(function (k) { if (p.datos[k]) m[k] = p.datos[k]; }); }
+        if (puede()) { ['area', 'linea', 'estacion', 'alimentacion', 'puntada_seguridad'].forEach(function (k) { if (p.datos[k]) m[k] = p.datos[k]; }); }
       }
     });
     pendientes.mesas.forEach(function (p) { if (p.estado !== 'error') aplicarMesaLocal(p.objetivo, p.datos.montaje, p.datos.pareja, p.estado); });
   }
 
-  // ---------- lockstitch: tipo de alimentación (Alimentación combinada / IA) ----------
-  var ALIMENTACION = [['COMBINADA', 'Alimentación combinada'], ['IA', 'IA']];
+  // ---------- clasificaciones opcionales por tipo de máquina ----------
+  // Lockstitch: tipo de alimentación · Overlock: puntada de seguridad. Ninguna es obligatoria.
   function esLockstitch(m) { return !!m && /LOCKSTITCH/.test(norm(m.tipo)); }
-  function nombreAlim(v) { return v === 'COMBINADA' ? 'Alimentación combinada' : v === 'IA' ? 'IA' : 'Sin registrar'; }
-  function htmlSeccionAlim(m, editable) {
+  function esOverlock(m) { return !!m && /OVERLOCK/.test(norm(m.tipo)); }
+  var CLASIF = [
+    { campo: 'alimentacion', titulo: 'Tipo de alimentación', tipo: 'Lockstitch', aplica: esLockstitch, sinReg: 'Alimentación sin registrar',
+      opciones: [['COMBINADA', 'Alimentación combinada', '⇄', 'Alim. combinada'], ['IA', 'IA', 'IA', 'IA']] },
+    { campo: 'puntada_seguridad', titulo: 'Puntada de seguridad', tipo: 'Overlock', aplica: esOverlock, sinReg: 'Puntada sin registrar',
+      opciones: [['SI', 'Con puntada de seguridad', '✓', 'Con puntada seg.'], ['NO', 'Sin puntada de seguridad', '✕', 'Sin puntada seg.']] }
+  ];
+  var ALIMENTACION = CLASIF[0].opciones;
+  function nombreClasif(c, v) { var o = c.opciones.filter(function (x) { return x[0] === v; })[0]; return o ? o[1] : 'Sin registrar'; }
+  function nombreAlim(v) { return nombreClasif(CLASIF[0], v); }
+  function clasifDe(m) { return CLASIF.filter(function (c) { return c.aplica(m); }); }
+  function htmlSeccionClasif(c, m, editable) {
+    var actual = nombreClasif(c, m[c.campo]);
     if (!editable) {
-      return '<h4>Tipo de alimentación</h4><p class="mesa-actual"><b>' + esc(nombreAlim(m.alimentacion)) + '</b></p>' +
-        '<p class="nota">Solo quien puede editar el inventario cambia el tipo de alimentación.</p>';
+      return '<h4>' + c.titulo + '</h4><p class="mesa-actual"><b>' + esc(actual) + '</b></p>' +
+        '<p class="nota">Solo quien puede editar el inventario cambia ' + c.titulo.toLowerCase() + '.</p>';
     }
-    return '<h4>Tipo de alimentación <b class="req">*</b></h4>' +
-      '<p class="nota">Ahora: <b>' + esc(nombreAlim(m.alimentacion)) + '</b></p>' +
-      '<div class="mesa-opciones" data-alim role="radiogroup" aria-label="Tipo de alimentación">' +
-      ALIMENTACION.map(function (a) {
-        return '<label class="op-mesa"><input type="radio" name="alimentacion" value="' + a[0] + '"' + (m.alimentacion === a[0] ? ' checked' : '') + '>' +
-          '<span class="op-mesa-ico" aria-hidden="true">' + (a[0] === 'IA' ? 'IA' : '⇄') + '</span><span><b>' + a[1] + '</b><small>Lockstitch</small></span></label>';
-      }).join('') + '</div>' +
-      '<p class="error-campo" data-error-alim hidden></p>';
+    return '<h4>' + c.titulo + ' <small>(opcional)</small></h4>' +
+      '<p class="nota">Ahora: <b>' + esc(actual) + '</b></p>' +
+      '<div class="mesa-opciones" data-clasif="' + c.campo + '" role="radiogroup" aria-label="' + c.titulo + '">' +
+      c.opciones.map(function (a) {
+        return '<label class="op-mesa"><input type="radio" name="' + c.campo + '" value="' + a[0] + '"' + (m[c.campo] === a[0] ? ' checked' : '') + '>' +
+          '<span class="op-mesa-ico" aria-hidden="true">' + a[2] + '</span><span><b>' + a[1] + '</b><small>' + c.tipo + '</small></span></label>';
+      }).join('') + '</div>';
   }
-  /** Devuelve el valor elegido, o false si falta elegir. */
-  function validarAlim(f) {
-    var r = f.querySelector('input[name="alimentacion"]:checked'), err = f.querySelector('[data-error-alim]');
-    if (r) { err.hidden = true; return r.value; }
-    err.hidden = false; err.textContent = 'Elige Alimentación combinada o IA.';
-    f.querySelector('[data-alim]').scrollIntoView({ block: 'center' });
-    return false;
+  function htmlSeccionAlim(m, editable) { return clasifDe(m).map(function (c) { return htmlSeccionClasif(c, m, editable); }).join(''); }
+  function tagsClasif(m) {
+    return clasifDe(m).map(function (c) { var o = c.opciones.filter(function (x) { return x[0] === m[c.campo]; })[0]; return o ? ' <em class="tag tag-mesa">' + o[3] + '</em>' : ''; }).join('');
   }
 
   // ---------- transfer en la mesa: Individual / Doble ----------
@@ -328,7 +334,7 @@
       '<span class="maq-serie">' + esc(nombreMaq(m)) +
         (m.es_relevo ? ' <em class="tag tag-relevo">Relevo</em>' : '') + (m.maquina_especial ? ' <em class="tag tag-especial">Especial</em>' : '') +
         (esTransfer(m) && m.mesa_montaje ? ' <em class="tag tag-mesa">' + (m.mesa_montaje === 'DOBLE' ? 'Mesa doble' : 'Individual') + '</em>' : '') +
-        (esLockstitch(m) && m.alimentacion ? ' <em class="tag tag-mesa">' + (m.alimentacion === 'IA' ? 'IA' : 'Alim. combinada') + '</em>' : '') +
+        tagsClasif(m) +
         (m._pendiente ? ' <em class="tag tag-pend">' + (m._pendiente === 'error' ? 'Error al sincronizar' : 'Pendiente') + '</em>' : '') + '</span>' +
       '<span class="maq-det">' + esc([m.tipo, m.fabricante, m.modelo].filter(Boolean).join(' · ')) + '</span>' +
       '<span class="maq-ubi">' + esc(textoUbicacion(m)) + '</span>' +
@@ -553,7 +559,7 @@
       '</div>' +
       (editar_ ? '' : '<p class="nota">La ubicación queda en el historial. Solo quien puede editar el inventario cambia la ubicación de la máquina.</p>') +
       (esTransfer(m) ? htmlSeccionMesa(m, editar_) : '') +
-      (esLockstitch(m) ? htmlSeccionAlim(m, editar_) : '') +
+      htmlSeccionAlim(m, editar_) +
       '<div class="campo"><label for="f-nota">Nota <small>(opcional)</small></label><input id="f-nota" name="nota" maxlength="500" autocomplete="off"></div>' +
       '<h4>Últimas 5 ubicaciones</h4><div data-hist><p class="nota">Cargando…</p></div>' +
       '<p class="alerta" hidden></p>' +
@@ -579,7 +585,7 @@
       if (datos.estacion && datos.estacion.length > 80) return marcarError(f, 'estacion', 'Máximo 80 caracteres.');
       var mesaDatos = null;
       if (mesa) { mesaDatos = mesa.validar(); if (mesaDatos === false) return; }
-      if (esLockstitch(m) && editar_) { var al_ = validarAlim(f); if (al_ === false) return; datos.alimentacion = al_; }
+      if (editar_) clasifDe(m).forEach(function (c) { var r = f.querySelector('input[name="' + c.campo + '"]:checked'); if (r) datos[c.campo] = r.value; });
       var b = f.querySelector('[type="submit"]'); b.disabled = true; b.textContent = 'Guardando…';
       try {
         var reg = await Cola.agregar({ tipo: 'escaneo', op: 'registrar', objetivo: m.id, datos: datos, descripcion: 'Escaneo de ' + nombreMaq(m) + ' · ' + textoUbicacion(datos) });
@@ -592,7 +598,7 @@
             descripcion: 'Mesa de ' + nombreMaq(m) + ': ' + (otra ? 'Doble con ' + nombreMaq(otra) : 'Individual') });
         }
         m.ultimo_escaneo_en = datos.escaneado_en; m.ultimo_escaneo_por = Nube.email();
-        if (editar_) { ['area', 'linea', 'estacion', 'alimentacion'].forEach(function (k) { if (datos[k]) m[k] = datos[k]; }); }
+        if (editar_) { ['area', 'linea', 'estacion', 'alimentacion', 'puntada_seguridad'].forEach(function (k) { if (datos[k]) m[k] = datos[k]; }); }
         guardarCache(); d.close(); pintar();
         var peor = regMesa && regMesa.estado === 'error' ? regMesa : (regMesa && reg.estado === 'sincronizado' ? regMesa : reg);
         var queSe = regMesa ? 'Escaneo y mesa (' + (mesaDatos.datos.montaje === 'DOBLE' ? 'doble' : 'individual') + ') guardados' : 'Escaneo guardado';
@@ -721,7 +727,7 @@
       fila('asset_id', m.asset_id ? esc(m.asset_id) + (problemasDe(m).assetRep ? ' <em class="tag tag-mal">Repetido</em>' : '') : (m._pendiente ? '<i>Se asigna al sincronizar</i>' : '<i>Sin Asset ID</i>')) +
       fila('qr', esc(m.qr || '—')) +
       (esTransfer(m) ? fila('mesa_montaje', esc(textoMesa(m)) + (m.mesa_montaje === 'DOBLE' && buscarId(m.mesa_pareja) ? ' <button type="button" class="enlace" data-a="pareja">Ver</button>' : '')) : '') +
-      (esLockstitch(m) ? fila('alimentacion', esc(nombreAlim(m.alimentacion))) : '') +
+      clasifDe(m).map(function (c) { return fila(c.campo, esc(nombreClasif(c, m[c.campo]))); }).join('') +
       fila('es_relevo', m.es_relevo ? 'Sí' : 'No') + fila('maquina_especial', m.maquina_especial ? 'Sí' : 'No') +
       (m.maquina_especial ? fila('especial_operacion', esc(m.especial_operacion || '—')) + fila('especial_estilo', esc(m.especial_estilo || '—')) + fila('especial_linea', esc(m.especial_linea || '—')) : '') +
       (m.notas ? fila('notas', esc(m.notas)) : '') +
@@ -752,7 +758,7 @@
       var h = await Nube.api('GET', '/rest/v1/maquinas_historial?maquina_id=eq.' + encodeURIComponent(m.id) + '&order=fecha.desc&limit=50');
       hist.innerHTML = !h || !h.length ? '<p class="nota">Sin cambios registrados.</p>' : '<ul class="lista-hist">' + h.map(function (x) {
         var det = x.accion === 'alta' ? 'Alta en el inventario' : Object.keys(x.despues || {}).map(function (k) {
-          var v = function (val) { if (k === 'mesa_pareja' && val) { var p = buscarId(val); return p ? nombreMaq(p) : 'otra máquina'; } if (k === 'mesa_montaje') return val === 'DOBLE' ? 'Doble' : val === 'INDIVIDUAL' ? 'Individual' : 'Sin registrar'; if (k === 'alimentacion') return nombreAlim(val); return fmtValor(val); };
+          var v = function (val) { if (k === 'mesa_pareja' && val) { var p = buscarId(val); return p ? nombreMaq(p) : 'otra máquina'; } if (k === 'mesa_montaje') return val === 'DOBLE' ? 'Doble' : val === 'INDIVIDUAL' ? 'Individual' : 'Sin registrar'; if (k === 'alimentacion') return nombreAlim(val); if (k === 'puntada_seguridad') return nombreClasif(CLASIF[1], val); return fmtValor(val); };
           return (ETIQUETAS[k] || k) + ': ' + v((x.antes || {})[k]) + ' → ' + v(x.despues[k]);
         }).join('; ');
         return '<li><b>' + esc(fechaHora(x.fecha)) + '</b> ' + esc(x.usuario || '') + '<br>' + esc(det) + '</li>';
@@ -804,9 +810,11 @@
             return '<option' + (norm(e) === norm(m.estado) ? ' selected' : '') + '>' + esc(e) + '</option>';
           }).join('') + '</select></div>' +
         '<label class="chk campo"><input type="checkbox" name="es_relevo"' + (m.es_relevo ? ' checked' : '') + '> ' + ETIQUETAS.es_relevo + '</label>' +
-        '<div class="campo campo-alim"' + (esLockstitch(m) ? '' : ' hidden') + '><label for="f-alimentacion">Tipo de alimentación <small>(lockstitch)</small></label>' +
-          '<select id="f-alimentacion" name="alimentacion"><option value="">Sin registrar</option>' +
-          ALIMENTACION.map(function (a) { return '<option value="' + a[0] + '"' + (m.alimentacion === a[0] ? ' selected' : '') + '>' + a[1] + '</option>'; }).join('') + '</select></div>' +
+        CLASIF.map(function (c) {
+          return '<div class="campo campo-clasif" data-para="' + c.campo + '"' + (c.aplica(m) ? '' : ' hidden') + '><label for="f-' + c.campo + '">' + c.titulo + ' <small>(' + c.tipo.toLowerCase() + ', opcional)</small></label>' +
+            '<select id="f-' + c.campo + '" name="' + c.campo + '"><option value="">Sin registrar</option>' +
+            c.opciones.map(function (a) { return '<option value="' + a[0] + '"' + (m[c.campo] === a[0] ? ' selected' : '') + '>' + a[1] + '</option>'; }).join('') + '</select></div>';
+        }).join('') +
       '</div>' +
       '<h4>Ubicación</h4><div class="rejilla">' +
         '<div class="campo"><label for="f-area">Áreas</label>' + selectArea('area', m.area) + '</div>' +
@@ -834,7 +842,7 @@
     };
     enlazarListas(form);
     enlazarEscaneres(form);
-    var verAlim = function () { form.querySelector('.campo-alim').hidden = !esLockstitch({ tipo: valorCampo(form, 'tipo') }); };
+    var verAlim = function () { var x = { tipo: valorCampo(form, 'tipo') }; CLASIF.forEach(function (c) { form.querySelector('[data-para="' + c.campo + '"]').hidden = !c.aplica(x); }); };
     form.addEventListener('change', function (e) { if (e.target.name === 'tipo') verAlim(); });
     form.addEventListener('input', function (e) { if (e.target.name === 'tipo__nuevo') verAlim(); });
     form.elements.maquina_especial.onchange = function () { form.querySelector('.grupo-especial').hidden = this.value !== 'si'; };
@@ -853,7 +861,7 @@
       o.area = areaValida(form.elements.area.value);
       o.maquina_especial = form.elements.maquina_especial.value === 'si';
       if (!o.maquina_especial) { o.especial_operacion = null; o.especial_estilo = null; o.especial_linea = null; }
-      o.alimentacion = esLockstitch(o) ? (form.elements.alimentacion.value || null) : null;
+      CLASIF.forEach(function (c) { o[c.campo] = c.aplica(o) ? (form.elements[c.campo].value || null) : null; });
       // Validaciones (el servidor también valida área y largos)
       if (!o.tipo) return marcarError(form, 'tipo', 'Selecciona el tipo de máquina (o elige Otro y escríbelo).');
       if (o.maquina_especial && !o.especial_operacion) return marcarError(form, 'especial_operacion', 'Selecciona la operación (o elige Otro y escríbela).');
@@ -1066,7 +1074,7 @@
     var COLS = [
       ['Serie', 16], ['Tipo de máquina', 24], ['Grupo', 18], ['Fabricante', 16], ['Modelo', 16], ['Área', 12], ['Línea / ubicación', 16], ['Estación', 9],
       ['Estado', 14], ['Máquina de relevo (PIT)', 11], ['Máquina especial', 10], ['Operación', 18], ['Estilo', 14], ['Línea (máquina especial)', 14],
-      ['Mesa (transfer)', 13], ['Otra máquina de la mesa', 14], ['Alimentación (lockstitch)', 15], ['Asset ID', 26], ['QR', 14], ['Último escaneo', 16], ['Notas', 30],
+      ['Mesa (transfer)', 13], ['Otra máquina de la mesa', 14], ['Alimentación (lockstitch)', 15], ['Puntada de seguridad (overlock)', 15], ['Asset ID', 26], ['QR', 14], ['Último escaneo', 16], ['Notas', 30],
       ['Último cambio', 16], ['Modificado por', 26], ['Último mantenimiento', 16]
     ];
     var filas1 = [
@@ -1085,7 +1093,7 @@
         { v: m.es_relevo ? 'Sí' : 'No', s: tc }, { v: m.maquina_especial ? 'Sí' : 'No', s: tc },
         { v: m.especial_operacion, s: t }, { v: m.especial_estilo, s: t }, { v: m.especial_linea, s: tc },
         { v: esTransfer(m) ? (m.mesa_montaje === 'DOBLE' ? 'Doble' : m.mesa_montaje === 'INDIVIDUAL' ? 'Individual' : 'Sin registrar') : '', s: tc },
-        { v: par ? nombreMaq(par) : '', s: tc }, { v: esLockstitch(m) ? nombreAlim(m.alimentacion) : '', s: tc }, { v: m.asset_id, s: t }, { v: m.qr ? QR.codigo(m.qr) : '', s: tc },
+        { v: par ? nombreMaq(par) : '', s: tc }, { v: esLockstitch(m) ? nombreAlim(m.alimentacion) : '', s: tc }, { v: esOverlock(m) ? nombreClasif(CLASIF[1], m.puntada_seguridad) : '', s: tc }, { v: m.asset_id, s: t }, { v: m.qr ? QR.codigo(m.qr) : '', s: tc },
         { v: fechaO(m.ultimo_escaneo_en), s: tf }, { v: m.notas, s: t }, { v: fechaO(m.modificado), s: tf }, { v: m.modificado_por, s: t },
         { v: x && x.u ? fechaO(x.u) : null, s: td }
       ]);
@@ -1150,8 +1158,32 @@
     barras.push({ rango: 'D' + (ini + 1) + ':D' + R.length, color: '5B8DB8' });
     fila([{ v: 'Total', s: 'totI', colspan: 2 }, { v: n.total, s: 'totN' }, { v: n.activas, s: 'totN' }, { v: n.rep, s: 'totN' }, celdaPct(pct(n.activas, tot), 'totP')]);
 
-    // 3. Por tipo
-    seccion('3. Máquinas por tipo (15 principales)');
+    // 3. Tipos de máquina por área (transfer por mesa, lockstitch por alimentación, overlock por puntada de seguridad)
+    seccion('3. Tipos de máquina por área');
+    fila([{ v: 'Área / tipo de máquina', s: 'thI', colspan: 2 }, { v: 'Cantidad', s: 'th' }, { v: 'Activas', s: 'th' }, { v: 'En reparación', s: 'th' }, { v: '% del área', s: 'th' }], 20);
+    var cuentaG = function (g, e) { return g.filter(function (m) { return est(m) === e; }).length; };
+    porArea.forEach(function (x, ia) {
+      var g = x[1];
+      fila([{ v: x[0], s: 'totI', colspan: 2 }, { v: g.length, s: 'totN' }, { v: cuentaG(g, 'ACTIVO'), s: 'totN' }, { v: cuentaG(g, 'REPARACION'), s: 'totN' }, celdaPct(1, 'totP')]);
+      var pt = {}; g.forEach(function (m) { var k = norm(m.tipo) || 'SIN TIPO'; (pt[k] = pt[k] || []).push(m); });
+      Object.keys(pt).sort(function (a, b) { return pt[b].length - pt[a].length || a.localeCompare(b); }).forEach(function (k) {
+        var gt = pt[k];
+        fila([{ v: k, s: 'td', colspan: 2 }, { v: gt.length, s: 'tdN' }, { v: cuentaG(gt, 'ACTIVO'), s: 'tdN' }, { v: cuentaG(gt, 'REPARACION'), s: 'tdN' }, celdaPct(pct(gt.length, g.length))]);
+        var sub = esTransfer(gt[0]) ? [['Mesa individual', function (m) { return m.mesa_montaje === 'INDIVIDUAL'; }], ['Mesa doble', function (m) { return m.mesa_montaje === 'DOBLE'; }], ['Mesa sin registrar', function (m) { return m.mesa_montaje !== 'INDIVIDUAL' && m.mesa_montaje !== 'DOBLE'; }]]
+          : clasifDe(gt[0]).reduce(function (s, c) {
+            return s.concat(c.opciones.map(function (a) { return [a[1], function (m) { return m[c.campo] === a[0]; }]; }),
+              [[c.sinReg, function (m) { return !c.opciones.some(function (a) { return a[0] === m[c.campo]; }); }]]);
+          }, []);
+        sub.forEach(function (s) {
+          var gs = gt.filter(s[1]); if (!gs.length) return;
+          fila([{ v: '↳ ' + s[0], s: 'tdSub', colspan: 2 }, { v: gs.length, s: 'tdSubN' }, { v: cuentaG(gs, 'ACTIVO'), s: 'tdSubN' }, { v: cuentaG(gs, 'REPARACION'), s: 'tdSubN' }, { v: pct(gs.length, g.length), s: 'tdSubP' }]);
+        });
+      });
+      if (ia < porArea.length - 1) vacia();
+    });
+
+    // 4. Por tipo
+    seccion('4. Máquinas por tipo (15 principales)');
     fila([{ v: 'Tipo de máquina', s: 'thI', colspan: 2 }, { v: 'Total', s: 'th' }, { v: 'Activas', s: 'th' }, { v: 'En reparación', s: 'th' }, { v: 'Disponibilidad', s: 'th' }], 20);
     var porTipo = {}; L.forEach(function (m) { var k = norm(m.tipo) || 'SIN TIPO'; (porTipo[k] = porTipo[k] || []).push(m); });
     var tipos = Object.keys(porTipo).sort(function (a, b) { return porTipo[b].length - porTipo[a].length; });
@@ -1163,10 +1195,10 @@
     });
     barras.push({ rango: 'D' + (ini + 1) + ':D' + R.length, color: '5B8DB8' });
 
-    // 4. Transfer en la mesa
+    // 5. Transfer en la mesa
     var tr = L.filter(esTransfer), trTot = tr.length || 1;
     var ind = tr.filter(function (m) { return m.mesa_montaje === 'INDIVIDUAL'; }).length, dob = tr.filter(function (m) { return m.mesa_montaje === 'DOBLE'; }).length;
-    seccion('4. Máquinas transfer · instalación en la mesa');
+    seccion('5. Máquinas transfer · instalación en la mesa');
     fila([{ v: 'Concepto', s: 'thI', colspan: 2 }, { v: 'Cantidad', s: 'th' }, { v: '% de transfer', s: 'th' }, { v: 'Distribución', s: 'th', colspan: 2 }], 20);
     ini = R.length;
     [['Individual (1 máquina por mesa)', ind], ['En mesa doble (máquinas)', dob], ['Sin registrar', tr.length - ind - dob]].forEach(function (x) {
@@ -1175,22 +1207,25 @@
     barras.push({ rango: 'F' + (ini + 1) + ':F' + R.length, color: '0A4A7A', soloBarra: true });
     fila([{ v: 'Total máquinas transfer', s: 'totI', colspan: 2 }, { v: tr.length, s: 'totN' }, celdaPct(tr.length ? 1 : 0, 'totP'), { v: 'Mesas dobles: ' + Math.floor(dob / 2), s: 'totI', colspan: 2 }]);
 
-    // 5. Lockstitch: tipo de alimentación
-    var lk = L.filter(esLockstitch), lkTot = lk.length || 1;
-    var comb = lk.filter(function (m) { return m.alimentacion === 'COMBINADA'; }).length, ia = lk.filter(function (m) { return m.alimentacion === 'IA'; }).length;
-    seccion('5. Máquinas lockstitch · tipo de alimentación');
-    fila([{ v: 'Tipo de alimentación', s: 'thI', colspan: 2 }, { v: 'Cantidad', s: 'th' }, { v: '% de lockstitch', s: 'th' }, { v: 'Distribución', s: 'th', colspan: 2 }], 20);
-    ini = R.length;
-    [['Alimentación combinada', comb], ['IA', ia], ['Sin registrar', lk.length - comb - ia]].forEach(function (x) {
-      fila([{ v: x[0], s: 'td', colspan: 2 }, { v: x[1], s: 'tdN' }, celdaPct(pct(x[1], lkTot)), { v: pct(x[1], lkTot), s: 'tdP', colspan: 2 }]);
+    // 6 y 7. Lockstitch (tipo de alimentación) y overlock (puntada de seguridad)
+    CLASIF.forEach(function (c, ic) {
+      var gc = L.filter(c.aplica), gTot = gc.length || 1;
+      seccion((6 + ic) + '. Máquinas ' + c.tipo.toLowerCase() + ' · ' + c.titulo.toLowerCase());
+      fila([{ v: c.titulo, s: 'thI', colspan: 2 }, { v: 'Cantidad', s: 'th' }, { v: '% de ' + c.tipo.toLowerCase(), s: 'th' }, { v: 'Distribución', s: 'th', colspan: 2 }], 20);
+      ini = R.length;
+      var reg = 0;
+      c.opciones.map(function (a) { var k = gc.filter(function (m) { return m[c.campo] === a[0]; }).length; reg += k; return [a[1], k]; })
+        .concat([['Sin registrar', gc.length - reg]]).forEach(function (x) {
+          fila([{ v: x[0], s: 'td', colspan: 2 }, { v: x[1], s: 'tdN' }, celdaPct(pct(x[1], gTot)), { v: pct(x[1], gTot), s: 'tdP', colspan: 2 }]);
+        });
+      barras.push({ rango: 'F' + (ini + 1) + ':F' + R.length, color: '0A4A7A', soloBarra: true });
+      fila([{ v: 'Total máquinas ' + c.tipo.toLowerCase(), s: 'totI', colspan: 2 }, { v: gc.length, s: 'totN' }, celdaPct(gc.length ? 1 : 0, 'totP'), { v: null, s: 'totI', colspan: 2 }]);
     });
-    barras.push({ rango: 'F' + (ini + 1) + ':F' + R.length, color: '0A4A7A', soloBarra: true });
-    fila([{ v: 'Total máquinas lockstitch', s: 'totI', colspan: 2 }, { v: lk.length, s: 'totN' }, celdaPct(lk.length ? 1 : 0, 'totP'), { v: null, s: 'totI', colspan: 2 }]);
 
-    // 6. Calidad de datos
+    // 8. Calidad de datos
     var rv = revision(), nGr = function (g) { return g.reduce(function (t, x) { return t + x.maquinas.length; }, 0); };
     var hace30 = Date.now() - 30 * 86400000;
-    seccion('6. Calidad de los datos (pendientes de depurar)');
+    seccion('8. Calidad de los datos (pendientes de depurar)');
     fila([{ v: 'Indicador', s: 'thI', colspan: 2 }, { v: 'Máquinas', s: 'th' }, { v: '% del total', s: 'th' }, { v: 'Situación', s: 'th', colspan: 2 }], 20);
     [['Series repetidas', nGr(rv.seriesRep), rv.seriesRep.length + ' series'], ['Sin serie (vacía, N/T, SS…)', rv.sinSerie.length, ''],
       ['Asset ID repetidos', nGr(rv.assetRep), rv.assetRep.length + ' códigos'], ['Sin Asset ID', rv.sinAsset.length, ''],
@@ -1200,10 +1235,10 @@
         { v: x[1] ? 'Revisar' + (x[2] ? ' · ' + x[2] : '') : 'En orden', s: x[1] ? 'estAviso' : 'estOk', colspan: 2 }]);
     });
 
-    // 7. Seguimiento
+    // 9. Seguimiento
     var esc30 = cuenta(function (m) { return m.ultimo_escaneo_en && new Date(m.ultimo_escaneo_en).getTime() >= hace30; });
     var conMant = cuenta(function (m) { var x = mant.porId[m.id]; return x && x.u; });
-    seccion('7. Seguimiento');
+    seccion('9. Seguimiento');
     fila([{ v: 'Indicador', s: 'thI', colspan: 2 }, { v: 'Máquinas', s: 'th' }, { v: '% del total', s: 'th' }, { v: 'Nota', s: 'th', colspan: 2 }], 20);
     fila([{ v: 'Escaneadas en los últimos 30 días', s: 'td', colspan: 2 }, { v: esc30, s: 'tdN' }, celdaPct(pct(esc30, tot)), { v: 'Ubicación confirmada en piso', s: 'td', colspan: 2 }]);
     fila([{ v: 'Con último mantenimiento registrado', s: 'td', colspan: 2 }, { v: conMant, s: 'tdN' }, celdaPct(pct(conMant, tot)),
