@@ -560,8 +560,7 @@
     return '<select name="' + nombre + '" id="f-' + nombre + '"><option value="">' + esc(vacio || 'Sin área') + '</option>' +
       AREAS.map(function (a) { return '<option value="' + a[0] + '"' + (a[0] === valor ? ' selected' : '') + '>' + a[1] + '</option>'; }).join('') + '</select>';
   }
-  // Desplegable con los valores existentes + "Otro" para escribir uno nuevo (funciona igual que Estado/Área).
-  var OTRO = '__otro__';
+  // Valores existentes de un campo (sin repetir mayúsculas/minúsculas) para las listas con búsqueda.
   function valoresCrudos(campos) {
     var g = {};
     lista().forEach(function (m) {
@@ -576,31 +575,78 @@
       return a.k.localeCompare(b.k);
     });
   }
+  // Lista con búsqueda: se abre con la flecha (o tocando el campo) y se filtra escribiendo palabras clave.
+  // Si lo escrito no existe, se puede usar como valor nuevo.
   function selectLista(nombre, etiqueta, valor, opc) {
     opc = opc || {};
-    var vals = valoresCrudos(opc.de || [nombre]), actual = txt(valor), nk = norm(actual), hay = false;
-    var ops = vals.map(function (o) {
-      var sel = actual && o.k === nk; if (sel) hay = true;
-      return '<option value="' + esc(sel ? actual : o.v) + '"' + (sel ? ' selected' : '') + '>' + esc(sel ? actual : o.v) + '</option>';
-    }).join('');
-    if (actual && !hay) ops = '<option value="' + esc(actual) + '" selected>' + esc(actual) + '</option>' + ops;
+    var vals = valoresCrudos(opc.de || [nombre]), actual = txt(valor);
+    var datos = esc(JSON.stringify(vals.map(function (o) { return o.v; })));
     return '<div class="campo campo-lista"><label for="f-' + nombre + '">' + etiqueta + (opc.req ? ' <b class="req">*</b>' : '') + '</label>' +
-      '<select id="f-' + nombre + '" name="' + nombre + '" data-lista>' +
-        '<option value="">' + (opc.req ? '— Selecciona —' : '— Sin dato —') + '</option>' + ops +
-        '<option value="' + OTRO + '">➕ Otro (escribir nuevo)…</option></select>' +
-      '<input class="otro-valor" name="' + nombre + '__nuevo" aria-label="Nuevo valor de ' + esc(etiqueta) + '" placeholder="Escribe ' + esc(etiqueta.toLowerCase()) + ' nuevo" autocomplete="off" hidden' +
-        (opc.mayus ? ' autocapitalize="characters"' : '') + ' maxlength="' + (opc.max || 80) + '">' +
-      '<p class="error-campo" hidden></p></div>';
+      '<div class="combo" data-combo="' + datos + '">' +
+        '<input id="f-' + nombre + '" name="' + nombre + '" value="' + esc(actual) + '" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="l-' + nombre + '"' +
+          ' placeholder="' + (opc.req ? 'Escribe o elige…' : 'Escribe o elige (opcional)…') + '" maxlength="' + (opc.max || 80) + '"' + (opc.mayus ? ' autocapitalize="characters"' : '') + '>' +
+        '<button type="button" class="combo-btn" tabindex="-1" aria-label="Ver lista de ' + esc(etiqueta.toLowerCase()) + '">' +
+          '<svg viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>' +
+        '<ul class="combo-lista" id="l-' + nombre + '" role="listbox" hidden></ul>' +
+      '</div><p class="error-campo" hidden></p></div>';
   }
   function enlazarListas(f) {
-    f.querySelectorAll('select[data-lista]').forEach(function (sel) {
-      var otro = f.elements[sel.name + '__nuevo'];
-      sel.addEventListener('change', function () { otro.hidden = sel.value !== OTRO; if (!otro.hidden) otro.focus(); });
+    f.querySelectorAll('[data-combo]').forEach(function (box) {
+      var vals = JSON.parse(box.getAttribute('data-combo')), inp = box.querySelector('input'), ul = box.querySelector('.combo-lista');
+      var btn = box.querySelector('.combo-btn'), activo = -1, items = [], filtrar = false;
+      var palabras = function (s) { return norm(s).split(/\s+/).filter(Boolean); };
+      function abrir(conFiltro) {
+        filtrar = conFiltro;
+        var q = filtrar ? palabras(inp.value) : [], actual = norm(inp.value);
+        items = vals.filter(function (v) { var nv = norm(v); return q.every(function (w) { return nv.indexOf(w) >= 0; }); });
+        var exacto = vals.some(function (v) { return norm(v) === actual; });
+        var html = items.map(function (v, i) {
+          var t = esc(v);
+          q.forEach(function (w) { t = t.replace(new RegExp('(' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'i'), '<mark>$1</mark>'); });
+          return '<li role="option" data-i="' + i + '"' + (norm(v) === actual ? ' aria-selected="true"' : '') + '>' + t + '</li>';
+        }).join('');
+        if (filtrar && actual && !exacto) { html += '<li role="option" data-i="' + items.length + '" class="combo-nuevo">➕ Usar «' + esc(txt(inp.value)) + '» como nuevo</li>'; items.push(txt(inp.value)); }
+        if (!items.length) html = '<li class="combo-vacio">Sin coincidencias</li>';
+        ul.innerHTML = html; ul.hidden = false; inp.setAttribute('aria-expanded', 'true'); box.classList.add('abierto');
+        activo = -1;
+        if (filtrar && items.length) marcar(0); // Enter elige la primera coincidencia
+        var sel = ul.querySelector('[aria-selected="true"]'); if (sel && !filtrar) sel.scrollIntoView({ block: 'nearest' });
+      }
+      function cerrar() { ul.hidden = true; inp.setAttribute('aria-expanded', 'false'); box.classList.remove('abierto'); activo = -1; }
+      function elegir(i) {
+        if (i < 0 || i >= items.length) return;
+        inp.value = items[i]; cerrar();
+        inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      function marcar(i) {
+        var lis = ul.querySelectorAll('[data-i]'); if (!lis.length) return;
+        activo = (i + lis.length) % lis.length;
+        lis.forEach(function (li, k) { li.classList.toggle('activo', k === activo); });
+        lis[activo].scrollIntoView({ block: 'nearest' });
+      }
+      // Al salir: si coincide con un valor de la lista (sin importar mayúsculas/acentos), se usa el de la lista.
+      function ajustar() {
+        var v = txt(inp.value); if (!v) return;
+        var igual = vals.filter(function (x) { return norm(x) === norm(v); })[0];
+        if (igual && igual !== inp.value) { inp.value = igual; inp.dispatchEvent(new Event('change', { bubbles: true })); }
+      }
+      btn.addEventListener('mousedown', function (e) { e.preventDefault(); });
+      btn.addEventListener('click', function () { if (box.classList.contains('abierto')) cerrar(); else { abrir(false); inp.focus(); } });
+      inp.addEventListener('click', function () { if (!box.classList.contains('abierto')) abrir(false); });
+      inp.addEventListener('input', function (e) { if (e.isTrusted !== false && document.activeElement === inp) abrir(true); });
+      inp.addEventListener('keydown', function (e) {
+        if (e.key === 'ArrowDown') { e.preventDefault(); if (ul.hidden) abrir(false); else marcar(activo + 1); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); if (!ul.hidden) marcar(activo - 1); }
+        else if (e.key === 'Enter' && !ul.hidden) { e.preventDefault(); elegir(activo); if (!ul.hidden) cerrar(); }
+        else if (e.key === 'Escape' && !ul.hidden) { e.preventDefault(); e.stopPropagation(); cerrar(); }
+      });
+      ul.addEventListener('mousedown', function (e) { e.preventDefault(); });
+      ul.addEventListener('click', function (e) { var li = e.target.closest('[data-i]'); if (li) elegir(+li.getAttribute('data-i')); });
+      inp.addEventListener('blur', function () { setTimeout(function () { cerrar(); ajustar(); }, 120); });
     });
   }
   function valorCampo(f, nombre) {
     var el = f.elements[nombre];
-    if (el && el.value === OTRO) return txt(f.elements[nombre + '__nuevo'].value);
     return txt(el ? el.value : '');
   }
 
@@ -950,7 +996,7 @@
   // ---------- alta / edición (usar) ----------
   function marcarError(f, nombre, msg) {
     var inp = f.elements[nombre], campo = inp && inp.closest('.campo'), p = campo && campo.querySelector('.error-campo');
-    if (inp) { inp.setAttribute('aria-invalid', 'true'); var nv = inp.value === OTRO && f.elements[nombre + '__nuevo']; if (nv) { nv.setAttribute('aria-invalid', 'true'); nv.focus(); } else inp.focus(); }
+    if (inp) { inp.setAttribute('aria-invalid', 'true'); inp.focus(); }
     if (p) { p.hidden = false; p.textContent = msg; }
     return false;
   }
@@ -1025,7 +1071,7 @@
     enlazarEscaneres(form);
     var verAlim = function () { var x = { tipo: valorCampo(form, 'tipo') }; CLASIF.forEach(function (c) { form.querySelector('[data-para="' + c.campo + '"]').hidden = !c.aplica(x); }); };
     form.addEventListener('change', function (e) { if (e.target.name === 'tipo') verAlim(); });
-    form.addEventListener('input', function (e) { if (e.target.name === 'tipo__nuevo') verAlim(); });
+    form.addEventListener('input', function (e) { if (e.target.name === 'tipo') verAlim(); });
     form.elements.maquina_especial.onchange = function () { form.querySelector('.grupo-especial').hidden = this.value !== 'si'; };
     form.addEventListener('input', function (e) { if (e.target.hasAttribute('aria-invalid')) { e.target.removeAttribute('aria-invalid'); var p = e.target.closest('.campo') && e.target.closest('.campo').querySelector('.error-campo'); if (p) p.hidden = true; } });
     d.querySelector('[data-a="cancelar"]').onclick = function () { d.close(); };
