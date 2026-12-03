@@ -131,12 +131,25 @@
         '<span class="op-mesa-ico" aria-hidden="true">' + si[2] + '</span><span><b>' + si[1] + '</b><small>Si no se marca: sin puntada de seguridad</small></span></label></div>';
     }
     return '<h4>' + c.titulo + ' <small>(opcional)</small></h4>' +
-      '<p class="nota">Ahora: <b>' + esc(actual) + '</b></p>' +
+      '<p class="nota">Ahora: <b>' + esc(actual) + '</b> · toca una opción para marcarla y tócala otra vez para quitarla.</p>' +
       '<div class="mesa-opciones" data-clasif="' + c.campo + '" role="radiogroup" aria-label="' + c.titulo + '">' +
       c.opciones.map(function (a) {
         return '<label class="op-mesa"><input type="radio" name="' + c.campo + '" value="' + a[0] + '"' + (m[c.campo] === a[0] ? ' checked' : '') + '>' +
           '<span class="op-mesa-ico" aria-hidden="true">' + a[2] + '</span><span><b>' + a[1] + '</b><small>' + c.tipo + '</small></span></label>';
       }).join('') + '</div>';
+  }
+  /** Las opciones se marcan y se desmarcan tocándolas (tocar la ya marcada la quita). */
+  function enlazarClasif(f) {
+    CLASIF.forEach(function (c) {
+      if (c.casilla) return;
+      var ins = f.querySelectorAll('input[type="radio"][name="' + c.campo + '"]'); if (!ins.length) return;
+      var ult = (f.querySelector('input[name="' + c.campo + '"]:checked') || {}).value || null;
+      ins.forEach(function (inp) {
+        inp.addEventListener('click', function () {
+          if (inp.value === ult) { inp.checked = false; ult = null; } else ult = inp.value;
+        });
+      });
+    });
   }
   function htmlSeccionAlim(m, editable) { return clasifDe(m).map(function (c) { return htmlSeccionClasif(c, m, editable); }).join(''); }
   function tagsClasif(m) {
@@ -575,7 +588,7 @@
       '<div class="acciones"><button type="submit" class="btn btn-prim">Guardar escaneo</button>' +
       '<button type="button" class="btn" data-a="ficha">Ver ficha</button><button type="button" class="btn" data-a="cerrar">Cancelar</button></div></form>', 'dlg-completo');
     var f = d.querySelector('form');
-    enlazarEscaneres(f); enlazarListas(f);
+    enlazarEscaneres(f); enlazarListas(f); enlazarClasif(f);
     var mesa = esTransfer(m) && editar_ ? enlazarMesa(f, m) : null;
     d.querySelector('[data-a="cerrar"]').onclick = function () { d.close(); };
     d.querySelector('[data-a="ficha"]').onclick = function () { d.close(); ficha(m.id); };
@@ -594,9 +607,12 @@
       if (datos.estacion && datos.estacion.length > 80) return marcarError(f, 'estacion', 'Máximo 80 caracteres.');
       var mesaDatos = null;
       if (mesa) { mesaDatos = mesa.validar(); if (mesaDatos === false) return; }
+      var quitar = {};
       if (editar_) clasifDe(m).forEach(function (c) {
         var r = f.querySelector('input[name="' + c.campo + '"]:checked');
-        if (c.casilla) datos[c.campo] = r ? c.opciones[0][0] : c.porDefecto; else if (r) datos[c.campo] = r.value;
+        if (c.casilla) datos[c.campo] = r ? c.opciones[0][0] : c.porDefecto;
+        else if (r) datos[c.campo] = r.value;
+        else if (m[c.campo]) quitar[c.campo] = null; // la tenía marcada y la quitaron
       });
       var b = f.querySelector('[type="submit"]'); b.disabled = true; b.textContent = 'Guardando…';
       try {
@@ -608,6 +624,11 @@
           aplicarMesaLocal(m.id, mesaDatos.datos.montaje, mesaDatos.datos.pareja, 'pendiente');
           regMesa = await Cola.agregar({ tipo: 'mesa', op: 'registrar', objetivo: m.id, datos: mesaDatos.datos,
             descripcion: 'Mesa de ' + nombreMaq(m) + ': ' + (otra ? 'Doble con ' + nombreMaq(otra) : 'Individual') });
+        }
+        if (Object.keys(quitar).length) {
+          await Cola.agregar({ tipo: 'maquina', op: 'editar', objetivo: m.id, datos: quitar,
+            descripcion: 'Quitar ' + Object.keys(quitar).map(function (k) { return (ETIQUETAS[k] || k).toLowerCase(); }).join(', ') + ' de ' + nombreMaq(m) });
+          Object.assign(m, quitar);
         }
         m.ultimo_escaneo_en = datos.escaneado_en; m.ultimo_escaneo_por = Nube.email();
         if (editar_) { ['area', 'linea', 'estacion', 'alimentacion', 'puntada_seguridad'].forEach(function (k) { if (datos[k]) m[k] = datos[k]; }); }
