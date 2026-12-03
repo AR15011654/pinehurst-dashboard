@@ -453,3 +453,22 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .btn:not(:disabled):hover { border-color: var(--azul2); }
 .btn-prim:not(:disabled):hover { filter: brightness(1.1); }
 @media (max-width: 420px) { .dash-kpi b { font-size: 1.35rem; } .dash-kpi { min-height: 84px; padding: 12px 10px 10px 13px; } .hb { grid-template-columns: minmax(80px, 38%) 1fr auto; } }
+
+/* ===== v1.7.1 Listas con búsqueda (Tipo, Fabricante, Modelo, Grupo, Línea…) ===== */
+.combo { position: relative; }
+.combo input { padding-right: 48px; }
+.combo-btn { position: absolute; right: 2px; top: 2px; bottom: 2px; width: 44px; border: 0; border-radius: 0 9px 9px 0; background: transparent; color: var(--azul); cursor: pointer; display: grid; place-items: center; min-height: 0; }
+.combo-btn svg { width: 12px; height: 8px; transition: transform .15s; }
+.combo.abierto .combo-btn svg { transform: rotate(180deg); }
+.combo.abierto input { border-color: var(--azul2); }
+.combo-lista { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 4px); margin: 0; padding: 4px; list-style: none; max-height: 260px; overflow: auto;
+  background: var(--sup, #fff); border: 1px solid var(--borde); border-radius: 12px; box-shadow: 0 8px 24px rgba(16,32,52,.16); }
+.combo-lista li { padding: 11px 12px; min-height: 44px; border-radius: 8px; cursor: pointer; font-size: .95rem; color: var(--texto); }
+.combo-lista li:hover, .combo-lista li.activo { background: var(--pista, #edf1f6); }
+.combo-lista li[aria-selected="true"] { font-weight: 700; color: var(--azul2); }
+.combo-lista mark { background: #ffe08a; color: inherit; border-radius: 3px; padding: 0 1px; }
+.combo-lista .combo-nuevo { color: var(--azul2); font-weight: 600; border-top: 1px solid var(--borde); border-radius: 0 0 8px 8px; }
+.combo-lista .combo-vacio { color: var(--gris); cursor: default; }
+:root[data-tema="oscuro"] .combo-btn { color: #9cc8f0; }
+:root[data-tema="oscuro"] .combo-lista { box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+:root[data-tema="oscuro"] .combo-lista mark { background: #6b5513; }
