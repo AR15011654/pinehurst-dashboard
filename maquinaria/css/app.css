@@ -472,3 +472,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 :root[data-tema="oscuro"] .combo-btn { color: #9cc8f0; }
 :root[data-tema="oscuro"] .combo-lista { box-shadow: 0 8px 24px rgba(0,0,0,.5); }
 :root[data-tema="oscuro"] .combo-lista mark { background: #6b5513; }
+
+/* ===== v1.7.2 Lista con búsqueda: escribir busca, no edita ===== */
+.combo input::placeholder { color: var(--texto); opacity: .5; }
+.combo-lista .combo-quitar { color: var(--gris); font-style: italic; border-bottom: 1px solid var(--borde); border-radius: 8px 8px 0 0; }
