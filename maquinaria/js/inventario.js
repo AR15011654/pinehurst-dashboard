@@ -582,7 +582,7 @@
     var vals = valoresCrudos(opc.de || [nombre]), actual = txt(valor);
     var datos = esc(JSON.stringify(vals.map(function (o) { return o.v; })));
     return '<div class="campo campo-lista"><label for="f-' + nombre + '">' + etiqueta + (opc.req ? ' <b class="req">*</b>' : '') + '</label>' +
-      '<div class="combo" data-combo="' + datos + '">' +
+      '<div class="combo" data-combo="' + datos + '"' + (opc.req ? ' data-req' : '') + '>' +
         '<input id="f-' + nombre + '" name="' + nombre + '" value="' + esc(actual) + '" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="l-' + nombre + '"' +
           ' placeholder="' + (opc.req ? 'Escribe o elige…' : 'Escribe o elige (opcional)…') + '" maxlength="' + (opc.max || 80) + '"' + (opc.mayus ? ' autocapitalize="characters"' : '') + '>' +
         '<button type="button" class="combo-btn" tabindex="-1" aria-label="Ver lista de ' + esc(etiqueta.toLowerCase()) + '">' +
@@ -590,33 +590,73 @@
         '<ul class="combo-lista" id="l-' + nombre + '" role="listbox" hidden></ul>' +
       '</div><p class="error-campo" hidden></p></div>';
   }
+  // Lista con búsqueda. Al tocar el campo, lo escrito es una BÚSQUEDA (no se edita el valor guardado):
+  // el valor actual queda como guía, se escriben palabras clave o números y se elige de la lista.
+  // Si se sale sin elegir, vuelve el valor que tenía.
   function enlazarListas(f) {
     f.querySelectorAll('[data-combo]').forEach(function (box) {
       var vals = JSON.parse(box.getAttribute('data-combo')), inp = box.querySelector('input'), ul = box.querySelector('.combo-lista');
       var btn = box.querySelector('.combo-btn'), activo = -1, items = [], filtrar = false;
+      var req = box.hasAttribute('data-req'), guia = inp.getAttribute('placeholder'), previo = inp.value, buscando = false;
       var palabras = function (s) { return norm(s).split(/\s+/).filter(Boolean); };
+      var VACIO = {};
+      // Coincidencia: todas las palabras deben aparecer; primero las palabras completas (LINE 3 antes que LINE 30), luego las que empiezan igual.
+      function puntos(v, q) {
+        var ws = norm(v).split(/[^A-Z0-9Ñ]+/).filter(Boolean), s = 0;
+        for (var k = 0; k < q.length; k++) {
+          var w = q[k];
+          if (ws.indexOf(w) >= 0) continue;
+          if (ws.some(function (x) { return x.indexOf(w) === 0; })) { s += 1; continue; }
+          if (norm(v).indexOf(w) >= 0) { s += 2; continue; }
+          return -1;
+        }
+        return s;
+      }
       function abrir(conFiltro) {
-        filtrar = conFiltro;
-        var q = filtrar ? palabras(inp.value) : [], actual = norm(inp.value);
-        items = vals.filter(function (v) { var nv = norm(v); return q.every(function (w) { return nv.indexOf(w) >= 0; }); });
-        var exacto = vals.some(function (v) { return norm(v) === actual; });
+        filtrar = conFiltro && !!txt(inp.value);
+        var q = filtrar ? palabras(inp.value) : [], marcado = norm(filtrar ? inp.value : previo);
+        if (filtrar) {
+          items = vals.map(function (v, i) { return { v: v, s: puntos(v, q), i: i }; })
+            .filter(function (o) { return o.s >= 0; })
+            .sort(function (x, y) { return x.s - y.s || x.i - y.i; })
+            .map(function (o) { return o.v; });
+        } else items = vals.slice();
         var html = items.map(function (v, i) {
           var t = esc(v);
           q.forEach(function (w) { t = t.replace(new RegExp('(' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'i'), '<mark>$1</mark>'); });
-          return '<li role="option" data-i="' + i + '"' + (norm(v) === actual ? ' aria-selected="true"' : '') + '>' + t + '</li>';
+          return '<li role="option" data-i="' + i + '"' + (norm(v) === marcado ? ' aria-selected="true"' : '') + '>' + t + '</li>';
         }).join('');
-        if (filtrar && actual && !exacto) { html += '<li role="option" data-i="' + items.length + '" class="combo-nuevo">➕ Usar «' + esc(txt(inp.value)) + '» como nuevo</li>'; items.push(txt(inp.value)); }
-        if (!items.length) html = '<li class="combo-vacio">Sin coincidencias</li>';
+        if (!filtrar && !req && previo) { html = '<li role="option" data-i="' + items.length + '" class="combo-quitar">— Dejar sin dato —</li>' + html; items.push(VACIO); }
+        var exacto = vals.some(function (v) { return norm(v) === norm(inp.value); });
+        if (filtrar && !exacto) { html += '<li role="option" data-i="' + items.length + '" class="combo-nuevo">➕ Agregar «' + esc(txt(inp.value)) + '» como nuevo</li>'; items.push(txt(inp.value)); }
+        if (filtrar && items.length === 1 && items[0] !== VACIO && !exacto) html = '<li class="combo-vacio">Sin coincidencias para «' + esc(txt(inp.value)) + '»</li>' + html;
         ul.innerHTML = html; ul.hidden = false; inp.setAttribute('aria-expanded', 'true'); box.classList.add('abierto');
         activo = -1;
-        if (filtrar && items.length) marcar(0); // Enter elige la primera coincidencia
+        if (filtrar && items.length > 1) marcar(0); // Enter elige la mejor coincidencia
         var sel = ul.querySelector('[aria-selected="true"]'); if (sel && !filtrar) sel.scrollIntoView({ block: 'nearest' });
       }
       function cerrar() { ul.hidden = true; inp.setAttribute('aria-expanded', 'false'); box.classList.remove('abierto'); activo = -1; }
+      function avisar() { inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); }
+      // Empieza la búsqueda: el campo queda vacío y el valor actual se ve como guía.
+      function empezar() {
+        if (buscando) return;
+        buscando = true; previo = inp.value;
+        inp.placeholder = previo ? previo + '  ·  escribe para buscar' : guia;
+        inp.value = ''; abrir(false);
+      }
+      // Termina sin elegir: vuelve el valor anterior (o el de la lista si lo escrito es exactamente uno de ellos).
+      function terminar() {
+        if (!buscando) return;
+        buscando = false; inp.placeholder = guia;
+        var v = txt(inp.value), igual = v && vals.filter(function (x) { return norm(x) === norm(v); })[0];
+        inp.value = igual || previo;
+        if (inp.value !== previo) { previo = inp.value; avisar(); } else inp.dispatchEvent(new Event('input', { bubbles: true }));
+      }
       function elegir(i) {
         if (i < 0 || i >= items.length) return;
-        inp.value = items[i]; cerrar();
-        inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true }));
+        var v = items[i] === VACIO ? '' : items[i];
+        buscando = false; inp.placeholder = guia; inp.value = v; previo = v; cerrar(); avisar();
+        inp.blur(); // listo: la próxima vez que se toque, empieza una búsqueda nueva
       }
       function marcar(i) {
         var lis = ul.querySelectorAll('[data-i]'); if (!lis.length) return;
@@ -624,26 +664,29 @@
         lis.forEach(function (li, k) { li.classList.toggle('activo', k === activo); });
         lis[activo].scrollIntoView({ block: 'nearest' });
       }
-      // Al salir: si coincide con un valor de la lista (sin importar mayúsculas/acentos), se usa el de la lista.
-      function ajustar() {
-        var v = txt(inp.value); if (!v) return;
-        var igual = vals.filter(function (x) { return norm(x) === norm(v); })[0];
-        if (igual && igual !== inp.value) { inp.value = igual; inp.dispatchEvent(new Event('change', { bubbles: true })); }
-      }
+      box._fijar = function () { terminar(); cerrar(); };
       btn.addEventListener('mousedown', function (e) { e.preventDefault(); });
-      btn.addEventListener('click', function () { if (box.classList.contains('abierto')) cerrar(); else { abrir(false); inp.focus(); } });
-      inp.addEventListener('click', function () { if (!box.classList.contains('abierto')) abrir(false); });
-      inp.addEventListener('input', function (e) { if (e.isTrusted !== false && document.activeElement === inp) abrir(true); });
+      btn.addEventListener('click', function () {
+        if (box.classList.contains('abierto')) { cerrar(); return; }
+        if (document.activeElement !== inp) inp.focus(); // el foco empieza la búsqueda y abre la lista
+        if (!box.classList.contains('abierto')) { empezar(); abrir(!!txt(inp.value)); }
+      });
+      inp.addEventListener('focus', empezar);
+      inp.addEventListener('click', function () { if (!buscando) empezar(); else if (!box.classList.contains('abierto')) abrir(!!txt(inp.value)); });
+      inp.addEventListener('input', function (e) { if (e.isTrusted === false) return; if (!buscando) { buscando = true; previo = previo || ''; } abrir(true); });
       inp.addEventListener('keydown', function (e) {
-        if (e.key === 'ArrowDown') { e.preventDefault(); if (ul.hidden) abrir(false); else marcar(activo + 1); }
+        if (!buscando && e.key.length === 1) empezar();
+        if (e.key === 'ArrowDown') { e.preventDefault(); if (ul.hidden) abrir(!!txt(inp.value)); else marcar(activo + 1); }
         else if (e.key === 'ArrowUp') { e.preventDefault(); if (!ul.hidden) marcar(activo - 1); }
-        else if (e.key === 'Enter' && !ul.hidden) { e.preventDefault(); elegir(activo); if (!ul.hidden) cerrar(); }
-        else if (e.key === 'Escape' && !ul.hidden) { e.preventDefault(); e.stopPropagation(); cerrar(); }
+        else if (e.key === 'Enter' && buscando) { e.preventDefault(); if (!ul.hidden && activo >= 0) elegir(activo); else { terminar(); cerrar(); } }
+        else if (e.key === 'Escape' && buscando) { e.preventDefault(); e.stopPropagation(); inp.value = ''; terminar(); cerrar(); }
       });
       ul.addEventListener('mousedown', function (e) { e.preventDefault(); });
       ul.addEventListener('click', function (e) { var li = e.target.closest('[data-i]'); if (li) elegir(+li.getAttribute('data-i')); });
-      inp.addEventListener('blur', function () { setTimeout(function () { cerrar(); ajustar(); }, 120); });
+      inp.addEventListener('blur', function () { terminar(); setTimeout(cerrar, 120); });
     });
+    // Antes de guardar, ningún campo puede quedar a medio buscar.
+    f.addEventListener('submit', function () { f.querySelectorAll('[data-combo]').forEach(function (b) { if (b._fijar) b._fijar(); }); }, true);
   }
   function valorCampo(f, nombre) {
     var el = f.elements[nombre];
