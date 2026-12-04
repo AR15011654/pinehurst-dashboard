@@ -17,7 +17,7 @@
   var NOMBRE_AREA = {}; AREAS.forEach(function (a) { NOMBRE_AREA[a[0]] = a[1]; });
   var ETIQUETAS = {
     asset_id: 'Asset ID', qr: 'QR', serie: 'Serie', tipo: 'Tipo de máquina', grupo: 'Grupo', fabricante: 'Fabricante',
-    modelo: 'Modelo', linea: 'Línea / ubicación', estacion: 'Estación', estado: 'Estado', es_relevo: 'Máquina de relevo (PIT)', notas: 'Notas',
+    modelo: 'Modelo', linea: 'Línea / ubicación', estacion: 'Estación', estado: 'Estado', es_relevo: 'Máquina de relevo (PIT)', fuera_servicio: 'Fuera de servicio', notas: 'Notas',
     area: 'Área', maquina_especial: 'Máquina especial', especial_operacion: 'Operación', especial_estilo: 'Estilo', especial_linea: 'Línea (máquina especial)',
     mesa_montaje: 'Mesa (transfer)', mesa_pareja: 'Otra máquina de la mesa', alimentacion: 'Alimentación (lockstitch)', puntada_seguridad: 'Puntada de seguridad (overlock)'
   };
@@ -154,6 +154,24 @@
   function htmlSeccionAlim(m, editable) { return clasifDe(m).map(function (c) { return htmlSeccionClasif(c, m, editable); }).join(''); }
   function tagsClasif(m) {
     return clasifDe(m).map(function (c) { var o = c.opciones.filter(function (x) { return x[0] === m[c.campo]; })[0]; return o && o[3] ? ' <em class="tag tag-mesa">' + o[3] + '</em>' : ''; }).join('');
+  }
+
+  // ---------- condición en piso: Fuera de servicio / Máquina PIT (todas las máquinas) ----------
+  // Dos botones independientes: se marcan y se desmarcan con un toque. No cambian el Estado.
+  var CONDICION = [['fuera_servicio', 'Fuera de servicio', '⛔', 'No se está usando'], ['es_relevo', 'Máquina PIT', 'PIT', 'De relevo']];
+  function htmlSeccionCondicion(m, editable) {
+    if (!editable) {
+      var hay = CONDICION.filter(function (c) { return m[c[0]]; }).map(function (c) { return c[1]; });
+      return '<h4>Condición</h4><p class="mesa-actual"><b>' + esc(hay.length ? hay.join(' · ') : 'Ninguna marcada') + '</b></p>' +
+        '<p class="nota">Solo quien puede editar el inventario cambia la condición.</p>';
+    }
+    return '<h4>Condición <small>(opcional)</small></h4>' +
+      '<p class="nota">Toca una opción para marcarla y tócala otra vez para quitarla.</p>' +
+      '<div class="mesa-opciones" data-condicion>' +
+      CONDICION.map(function (c) {
+        return '<label class="op-mesa op-cond-' + c[0] + '"><input type="checkbox" name="' + c[0] + '"' + (m[c[0]] ? ' checked' : '') + '>' +
+          '<span class="op-mesa-ico" aria-hidden="true">' + c[2] + '</span><span><b>' + c[1] + '</b><small>' + c[3] + '</small></span></label>';
+      }).join('') + '</div>';
   }
 
   // ---------- transfer en la mesa: Individual / Doble ----------
@@ -501,6 +519,7 @@
   function itemMaq(m) {
     return '<li><button type="button" class="maq" data-id="' + esc(m.id) + '">' +
       '<span class="maq-serie">' + esc(nombreMaq(m)) +
+        (m.fuera_servicio ? ' <em class="tag tag-mal">Fuera de servicio</em>' : '') +
         (m.es_relevo ? ' <em class="tag tag-relevo">Relevo</em>' : '') + (m.maquina_especial ? ' <em class="tag tag-especial">Especial</em>' : '') +
         (esTransfer(m) && m.mesa_montaje ? ' <em class="tag tag-mesa">' + (m.mesa_montaje === 'DOBLE' ? 'Mesa doble' : 'Individual') + '</em>' : '') +
         tagsClasif(m) +
@@ -818,6 +837,7 @@
       (editar_ ? '' : '<p class="nota">La ubicación queda en el historial. Solo quien puede editar el inventario cambia la ubicación de la máquina.</p>') +
       (esTransfer(m) ? htmlSeccionMesa(m, editar_) : '') +
       htmlSeccionAlim(m, editar_) +
+      htmlSeccionCondicion(m, editar_) +
       '<div class="campo"><label for="f-nota">Nota <small>(opcional)</small></label><input id="f-nota" name="nota" maxlength="500" autocomplete="off"></div>' +
       '<h4>Últimas 5 ubicaciones</h4><div data-hist><p class="nota">Cargando…</p></div>' +
       '<p class="alerta" hidden></p>' +
@@ -850,6 +870,9 @@
         else if (r) datos[c.campo] = r.value;
         else if (m[c.campo]) quitar[c.campo] = null; // la tenía marcada y la quitaron
       });
+      if (editar_) CONDICION.forEach(function (c) {
+        var el = f.elements[c[0]]; if (el && el.checked !== !!m[c[0]]) quitar[c[0]] = el.checked;
+      });
       var b = f.querySelector('[type="submit"]'); b.disabled = true; b.textContent = 'Guardando…';
       try {
         var reg = await Cola.agregar({ tipo: 'escaneo', op: 'registrar', objetivo: m.id, datos: datos, descripcion: 'Escaneo de ' + nombreMaq(m) + ' · ' + textoUbicacion(datos) });
@@ -863,7 +886,7 @@
         }
         if (Object.keys(quitar).length) {
           await Cola.agregar({ tipo: 'maquina', op: 'editar', objetivo: m.id, datos: quitar,
-            descripcion: 'Quitar ' + Object.keys(quitar).map(function (k) { return (ETIQUETAS[k] || k).toLowerCase(); }).join(', ') + ' de ' + nombreMaq(m) });
+            descripcion: Object.keys(quitar).map(function (k) { return (quitar[k] ? 'Marcar ' : 'Quitar ') + (ETIQUETAS[k] || k).toLowerCase(); }).join(', ') + ' · ' + nombreMaq(m) });
           Object.assign(m, quitar);
         }
         m.ultimo_escaneo_en = datos.escaneado_en; m.ultimo_escaneo_por = Nube.email();
@@ -997,7 +1020,7 @@
       fila('qr', esc(m.qr || '—')) +
       (esTransfer(m) ? fila('mesa_montaje', esc(textoMesa(m)) + (m.mesa_montaje === 'DOBLE' && buscarId(m.mesa_pareja) ? ' <button type="button" class="enlace" data-a="pareja">Ver</button>' : '')) : '') +
       clasifDe(m).map(function (c) { return fila(c.campo, esc(nombreClasif(c, m[c.campo]))); }).join('') +
-      fila('es_relevo', m.es_relevo ? 'Sí' : 'No') + fila('maquina_especial', m.maquina_especial ? 'Sí' : 'No') +
+      fila('es_relevo', m.es_relevo ? 'Sí' : 'No') + fila('fuera_servicio', m.fuera_servicio ? 'Sí' : 'No') + fila('maquina_especial', m.maquina_especial ? 'Sí' : 'No') +
       (m.maquina_especial ? fila('especial_operacion', esc(m.especial_operacion || '—')) + fila('especial_estilo', esc(m.especial_estilo || '—')) + fila('especial_linea', esc(m.especial_linea || '—')) : '') +
       (m.notas ? fila('notas', esc(m.notas)) : '') +
       Object.keys(m.extra || {}).map(function (k) { return '<tr><th>' + esc(k) + '</th><td>' + esc(m.extra[k]) + '</td></tr>'; }).join('') +
@@ -1079,6 +1102,7 @@
             return '<option' + (norm(e) === norm(m.estado) ? ' selected' : '') + '>' + esc(e) + '</option>';
           }).join('') + '</select></div>' +
         '<label class="chk campo"><input type="checkbox" name="es_relevo"' + (m.es_relevo ? ' checked' : '') + '> ' + ETIQUETAS.es_relevo + '</label>' +
+        '<label class="chk campo"><input type="checkbox" name="fuera_servicio"' + (m.fuera_servicio ? ' checked' : '') + '> ' + ETIQUETAS.fuera_servicio + '</label>' +
         CLASIF.map(function (c) {
           if (c.casilla) return '<label class="chk campo campo-clasif" data-para="' + c.campo + '"' + (c.aplica(m) ? '' : ' hidden') + '><input type="checkbox" name="' + c.campo + '"' + (m[c.campo] === c.opciones[0][0] ? ' checked' : '') + '> ' + c.titulo + ' <small>(' + c.tipo.toLowerCase() + ')</small></label>';
           return '<div class="campo campo-clasif" data-para="' + c.campo + '"' + (c.aplica(m) ? '' : ' hidden') + '><label for="f-' + c.campo + '">' + c.titulo + ' <small>(' + c.tipo.toLowerCase() + ', opcional)</small></label>' +
@@ -1127,7 +1151,7 @@
       var largo = { especial_operacion: 120 }, sobra = ['tipo', 'fabricante', 'modelo', 'grupo', 'linea', 'especial_operacion', 'especial_estilo', 'especial_linea'].filter(function (k) { return o[k] && o[k].length > (largo[k] || 80); })[0];
       if (sobra) return marcarError(form, sobra, 'Máximo ' + (largo[sobra] || 80) + ' caracteres.');
       ['serie', 'tipo', 'fabricante', 'grupo', 'linea', 'estacion', 'especial_linea'].forEach(function (k) { if (o[k]) o[k] = o[k].replace(/\s+/g, ' ').toUpperCase(); });
-      o.estado = form.elements.estado.value; o.es_relevo = form.elements.es_relevo.checked;
+      o.estado = form.elements.estado.value; o.es_relevo = form.elements.es_relevo.checked; o.fuera_servicio = form.elements.fuera_servicio.checked;
       o.area = areaValida(form.elements.area.value);
       o.maquina_especial = form.elements.maquina_especial.value === 'si';
       if (!o.maquina_especial) { o.especial_operacion = null; o.especial_estilo = null; o.especial_linea = null; }
@@ -1343,7 +1367,7 @@
     // ===== Hoja 1: registro de todas las máquinas =====
     var COLS = [
       ['Serie', 16], ['Tipo de máquina', 24], ['Grupo', 18], ['Fabricante', 16], ['Modelo', 16], ['Área', 12], ['Línea / ubicación', 16], ['Estación', 9],
-      ['Estado', 14], ['Máquina de relevo (PIT)', 11], ['Máquina especial', 10], ['Operación', 18], ['Estilo', 14], ['Línea (máquina especial)', 14],
+      ['Estado', 14], ['Máquina de relevo (PIT)', 11], ['Fuera de servicio', 10], ['Máquina especial', 10], ['Operación', 18], ['Estilo', 14], ['Línea (máquina especial)', 14],
       ['Mesa (transfer)', 13], ['Otra máquina de la mesa', 14], ['Alimentación (lockstitch)', 15], ['Puntada de seguridad (overlock)', 15], ['Asset ID', 26], ['QR', 14], ['Último escaneo', 16], ['Notas', 30],
       ['Último cambio', 16], ['Modificado por', 26], ['Último mantenimiento', 16]
     ];
@@ -1360,7 +1384,7 @@
         { v: m.serie, s: t }, { v: m.tipo, s: t }, { v: m.grupo, s: t }, { v: m.fabricante, s: t }, { v: m.modelo, s: t },
         { v: m.area ? NOMBRE_AREA[m.area] || m.area : '', s: tc }, { v: m.linea, s: tc }, { v: m.estacion, s: tc },
         { v: m.estado ? NOMBRE_ESTADO[norm(m.estado)] || m.estado : 'Sin estado', s: estiloEstado(m.estado) },
-        { v: m.es_relevo ? 'Sí' : 'No', s: tc }, { v: m.maquina_especial ? 'Sí' : 'No', s: tc },
+        { v: m.es_relevo ? 'Sí' : 'No', s: tc }, { v: m.fuera_servicio ? 'Sí' : 'No', s: tc }, { v: m.maquina_especial ? 'Sí' : 'No', s: tc },
         { v: m.especial_operacion, s: t }, { v: m.especial_estilo, s: t }, { v: m.especial_linea, s: tc },
         { v: esTransfer(m) ? (m.mesa_montaje === 'DOBLE' ? 'Doble' : m.mesa_montaje === 'INDIVIDUAL' ? 'Individual' : 'Sin registrar') : '', s: tc },
         { v: par ? nombreMaq(par) : '', s: tc }, { v: esLockstitch(m) ? nombreAlim(m.alimentacion) : '', s: tc }, { v: esOverlock(m) ? nombreClasif(CLASIF[1], m.puntada_seguridad) : '', s: tc }, { v: m.asset_id, s: t }, { v: m.qr ? QR.codigo(m.qr) : '', s: tc },
@@ -1516,6 +1540,8 @@
     fila([{ v: 'Máquinas especiales', s: 'td', colspan: 2 }, { v: n.especiales, s: 'tdN' }, celdaPct(pct(n.especiales, tot)), { v: 'Con operación / estilo asignado', s: 'td', colspan: 2 }]);
     var pit = L.filter(function (m) { return m.es_relevo; });
     fila([{ v: 'Máquinas PIT (de relevo)', s: 'td', colspan: 2 }, { v: pit.length, s: 'tdN' }, celdaPct(pct(pit.length, tot)), { v: 'Disponibles para reemplazar en línea', s: 'td', colspan: 2 }]);
+    var fueraS = L.filter(function (m) { return m.fuera_servicio; }).length;
+    fila([{ v: 'Fuera de servicio', s: 'td', colspan: 2 }, { v: fueraS, s: 'tdN' }, celdaPct(pct(fueraS, tot)), { v: 'Marcadas al escanear o editar', s: 'td', colspan: 2 }]);
 
     // Máquinas PIT por tipo
     vacia();
