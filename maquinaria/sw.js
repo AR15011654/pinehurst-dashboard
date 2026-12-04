@@ -2,7 +2,7 @@
  * sw.js — Guarda la app en el teléfono para usarla sin conexión.
  * Cada vez que publiques cambios, aumenta VERSION.
  */
-var VERSION = 'v1.7.2';
+var VERSION = 'v1.7.3';
 var CACHE = 'maquinaria-' + VERSION;
 var ARCHIVOS = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
