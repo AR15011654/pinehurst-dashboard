@@ -476,3 +476,9 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 /* ===== v1.7.2 Lista con búsqueda: escribir busca, no edita ===== */
 .combo input::placeholder { color: var(--texto); opacity: .5; }
 .combo-lista .combo-quitar { color: var(--gris); font-style: italic; border-bottom: 1px solid var(--borde); border-radius: 8px 8px 0 0; }
+
+/* ===== v1.8.0 Condición en piso: Fuera de servicio / Máquina PIT ===== */
+.op-cond-fuera_servicio .op-mesa-ico { color: var(--mal); }
+.op-cond-fuera_servicio:has(input:checked) { border-color: var(--mal); box-shadow: 0 0 0 2px var(--mal) inset; background: var(--mal-f); }
+.op-cond-es_relevo .op-mesa-ico { color: var(--m3); font-weight: 800; font-size: 1.15rem; }
+:root[data-tema="oscuro"] .op-cond-fuera_servicio:has(input:checked) { background: #3a1a1a; }
