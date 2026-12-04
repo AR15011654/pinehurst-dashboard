@@ -47,14 +47,18 @@
       catch (e) { return null; } finally { r.reset(); }
     };
   }
-  /** Prepara el mejor decodificador disponible. Devuelve fn(canvas, ctx) → texto o null. */
-  async function crearDetector() {
+  /** Prepara el mejor decodificador disponible (una sola vez; se reutiliza). Devuelve { detectar(canvas, ctx) → texto o null }. */
+  var detectorListo = null;
+  function crearDetector() { return detectorListo || (detectorListo = crearDetector0().catch(function (e) { detectorListo = null; throw e; })); }
+  async function crearDetector0() {
     if ('BarcodeDetector' in root) {
       try {
         var sop = await root.BarcodeDetector.getSupportedFormats();
         var f = FORMATOS.filter(function (x) { return sop.indexOf(x) >= 0; });
         if (f.length) {
           var bd = new root.BarcodeDetector({ formats: f });
+          // Calentar: la primera detección carga el modelo del navegador (puede tardar); se hace antes de abrir la cámara.
+          try { var c0 = document.createElement('canvas'); c0.width = c0.height = 16; await bd.detect(c0); } catch (e) { /* sin importancia */ }
           return { tipo: 'nativo', detectar: async function (canvas) { var r = await bd.detect(canvas); return r && r[0] ? r[0].rawValue : null; } };
         }
       } catch (e) { /* se usa la alternativa */ }
@@ -70,6 +74,51 @@
       }
     };
   }
+  // El lector se prepara en segundo plano al abrir la app, para que la cámara empiece a leer en cuanto abre.
+  function prepararEnSegundoPlano() { try { crearDetector(); } catch (e) { /* se reintenta al escanear */ } }
+  if (root.document) {
+    if (root.requestIdleCallback) root.requestIdleCallback(prepararEnSegundoPlano, { timeout: 3000 });
+    else setTimeout(prepararEnSegundoPlano, 1500);
+  }
+
+  // ---------- Cámara ----------
+  // Se recuerda la cámara trasera usada (abrirla por su id es más rápido que buscarla cada vez)
+  // y la cámara queda lista unos segundos después de cerrar, para que el siguiente escaneo abra al instante.
+  var CLAVE_CAM = 'maquinaria.camara', ESPERA_CAMARA = 20000;
+  var camara = { flujo: null, apagar: null };
+  function camaraGuardada() { try { return localStorage.getItem(CLAVE_CAM) || ''; } catch (e) { return ''; } }
+  function apagarCamara() {
+    clearTimeout(camara.apagar); camara.apagar = null;
+    if (camara.flujo) camara.flujo.getTracks().forEach(function (t) { t.stop(); });
+    camara.flujo = null;
+  }
+  function flujoVivo(s) { return s && s.getVideoTracks().some(function (t) { return t.readyState === 'live'; }); }
+  function abrirCamara() {
+    clearTimeout(camara.apagar); camara.apagar = null;
+    if (flujoVivo(camara.flujo)) return Promise.resolve(camara.flujo);
+    camara.flujo = null;
+    var base = { width: { ideal: 1280 }, height: { ideal: 720 } }, id = camaraGuardada();
+    var pedir = function (v) { return navigator.mediaDevices.getUserMedia({ video: Object.assign({}, base, v), audio: false }); };
+    var p = id ? pedir({ deviceId: { exact: id } }).catch(function (e) {
+      if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) throw e;
+      try { localStorage.removeItem(CLAVE_CAM); } catch (x) { /* nada */ }
+      return pedir({ facingMode: { ideal: 'environment' } });
+    }) : pedir({ facingMode: { ideal: 'environment' } });
+    return p.then(function (s) {
+      camara.flujo = s;
+      var tr = s.getVideoTracks()[0], st = tr && tr.getSettings ? tr.getSettings() : {};
+      if (st.deviceId && st.facingMode !== 'user') { try { localStorage.setItem(CLAVE_CAM, st.deviceId); } catch (e) { /* nada */ } }
+      // Enfoque continuo cuando el celular lo permite (lee más rápido).
+      try { var cap = tr.getCapabilities ? tr.getCapabilities() : {}; if (cap.focusMode && cap.focusMode.indexOf('continuous') >= 0) tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(function () {}); } catch (e) { /* nada */ }
+      return s;
+    });
+  }
+  function soltarCamara() {
+    clearTimeout(camara.apagar);
+    camara.apagar = setTimeout(apagarCamara, ESPERA_CAMARA);
+  }
+  if (root.document) document.addEventListener('visibilitychange', function () { if (document.hidden) apagarCamara(); });
+
   /** Para pruebas: decodifica una imagen (ImageData) con jsQR y ZXing. */
   async function decodificarImagen(img) {
     await cargarScript(RUTA_JSQR, 'jsQR').catch(function () {});
@@ -94,6 +143,10 @@
    */
   function escanear(opciones) {
     opciones = opciones || {};
+    // La cámara se pide primero (antes de armar la ventana) y el lector ya está preparado.
+    var hayCamara = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+    var pCamara = hayCamara ? abrirCamara() : null, pDetector = crearDetector();
+    if (pCamara) pCamara.catch(function () {});
     var dlg = document.createElement('dialog');
     dlg.className = 'dlg dlg-escaner';
     dlg.innerHTML =
@@ -114,7 +167,7 @@
     return new Promise(function (ok) {
       function cerrar(res) {
         if (!activo) return; activo = false; clearTimeout(temporizador);
-        if (flujo) flujo.getTracks().forEach(function (t) { t.stop(); });
+        if (flujo) { video.srcObject = null; soltarCamara(); }
         try { dlg.close(); } catch (e) { /* ya cerrado */ }
         dlg.remove(); ok(res);
       }
@@ -156,21 +209,23 @@
           } catch (e) { /* cuadro sin código */ }
           ocupado = false;
         }
-        temporizador = setTimeout(ciclo, 120);
+        if (video.requestVideoFrameCallback && video.readyState >= 2) video.requestVideoFrameCallback(function () { if (activo) ciclo(); });
+        else temporizador = setTimeout(ciclo, 70);
       }
 
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return sinCamara(null);
-      navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false })
-        .then(async function (s) {
-          if (!activo) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
-          flujo = s; video.srcObject = s; await video.play().catch(function () {});
-          estado.textContent = 'Buscando código…';
-          detector = await crearDetector();
+      if (!pCamara) return sinCamara(null);
+      pDetector.then(function (d) { detector = d; }).catch(function () {});
+      pCamara.then(function (s) {
+          if (!activo) { soltarCamara(); return; }
+          flujo = s; video.srcObject = s;
+          var listo = function () { if (activo && video.videoWidth) estado.textContent = 'Buscando código…'; };
+          video.addEventListener('loadeddata', listo, { once: true });
+          video.play().catch(function () {}); listo();
           ciclo();
         })
         .catch(sinCamara);
     });
   }
 
-  root.QR = { codigo: codigo, serie: serie, escanear: escanear, decodificarImagen: decodificarImagen, RUTA_ZXING: RUTA_ZXING };
+  root.QR = { codigo: codigo, serie: serie, escanear: escanear, decodificarImagen: decodificarImagen, apagarCamara: apagarCamara, RUTA_ZXING: RUTA_ZXING };
 })(self);
