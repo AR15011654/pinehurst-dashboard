@@ -4,16 +4,17 @@
  */
 (function (root) {
   'use strict';
-  var VERSION = 'v1.8.0';
+  var VERSION = 'v1.9.0';
   var VISTAS = {
     inicio: { titulo: 'Maquinaria', sub: 'Pinehurst MFG' },
+    transfer: { titulo: 'Transfer', sub: 'Módulo 1', montar: function (el) { Transfer.montar(el); } },
     inventario: { titulo: 'Inventario', sub: 'Módulo 2', montar: function (el) { Inventario.montar(el); } },
     pit: { titulo: 'Auditoría PIT', sub: 'Módulo 3' },
     ajustes: { titulo: 'Auditoría de ajustes', sub: 'Módulo 4' },
     usuarios: { titulo: 'Usuarios', sub: 'Administración', soloAdmin: true, montar: function (el) { Usuarios.montar(el); } }
   };
   // Vista → módulo con permiso (las demás no piden permiso)
-  var MODULO_DE = { inventario: 'inventario', pit: 'pit', ajustes: 'ajustes' };
+  var MODULO_DE = { transfer: 'transfer', inventario: 'inventario', pit: 'pit', ajustes: 'ajustes' };
   function permitido(v) {
     if (!Nube.email()) return true; // sin sesión: cada vista pide iniciar sesión
     if (VISTAS[v] && VISTAS[v].soloAdmin) return Nube.esAdmin();
@@ -29,8 +30,10 @@
     setTimeout(function () { t.classList.add('fuera'); setTimeout(function () { t.remove(); }, 400); }, 4000);
   }
 
+  /** Vista del hash: "#transfer/calculo" → "transfer" (las subpantallas las maneja el módulo). */
+  function vistaDelHash() { return (location.hash || '#inicio').slice(1).split('/')[0]; }
   function ir() {
-    var v = (location.hash || '#inicio').slice(1);
+    var v = vistaDelHash();
     if (!VISTAS[v]) v = 'inicio';
     if (!permitido(v)) { toast('Tu usuario no tiene acceso a ese módulo.', 'mal'); v = 'inicio'; if (location.hash) history.replaceState(null, '', location.pathname); }
     Object.keys(VISTAS).forEach(function (k) { $('v-' + k).hidden = k !== v; });
@@ -43,6 +46,8 @@
   }
 
   function refrescarInicio() {
+    var t = Transfer.resumen();
+    $('st-transfer').innerHTML = t.total ? '<b>' + t.total + '</b> registros<br><small>' + (t.pendientes ? t.pendientes + ' por subir' : t.hoy + ' hoy') + '</small>' : 'Abrir';
     var r = Inventario.resumen();
     $('st-inventario').innerHTML = r.total ? '<b>' + r.total + '</b> máquinas<br><small>' + r.activas + ' activas</small>' : 'Abrir';
     var em = Nube.email(), visibles = 0;
@@ -60,7 +65,7 @@
       return;
     }
     $('aviso-sesion').innerHTML = em ? '' :
-      '<div class="card card-sesion"><p><b>Inicia sesión</b> para usar los módulos con la base de datos. La sesión es la misma de Transfer.</p>' +
+      '<div class="card card-sesion"><p><b>Inicia sesión</b> para usar los módulos con la base de datos. Una sola sesión sirve para todos los módulos.</p>' +
       '<button type="button" class="btn btn-prim" id="btn-login2">Iniciar sesión</button></div>';
     if ($('btn-login2')) $('btn-login2').onclick = dialogoSesion;
   }
@@ -78,7 +83,7 @@
     var d = document.createElement('dialog'); d.className = 'dlg';
     d.innerHTML = em ?
       '<h3>Sesión</h3><p>Conectado como <b>' + esc(em) + '</b>' + (Nube.esAdmin() ? ' (administrador)' : '') + '.</p>' +
-      '<p class="nota">La sesión se comparte con la app Transfer en este teléfono.</p>' +
+      '<p class="nota">Una sola sesión para todos los módulos (Transfer, Inventario…).</p>' +
       (Nube.perfil() ? '<p class="nota">Módulos: ' + permisosTexto() + '</p>' : '') +
       '<div class="acciones"><button type="button" class="btn btn-peligro" data-a="salir">Cerrar sesión</button><button type="button" class="btn" data-a="cerrar">Cerrar</button></div>' :
       '<form><h3>Iniciar sesión</h3>' +
@@ -90,7 +95,10 @@
     d.addEventListener('close', function () { d.remove(); });
     d.querySelector('[data-a="cerrar"]').onclick = function () { d.close(); };
     if (em) {
-      d.querySelector('[data-a="salir"]').onclick = async function () { await Nube.cerrarSesion(); d.close(); toast('Sesión cerrada.'); actualizar(); };
+      d.querySelector('[data-a="salir"]').onclick = async function () {
+        var pend = Transfer.pendientes();
+        if (pend && !confirm('Hay ' + pend + ' registro' + (pend > 1 ? 's' : '') + ' de Transfer sin subir. Quedarán guardados en este celular y se subirán cuando alguien inicie sesión. ¿Cerrar sesión?')) return;
+        await Nube.cerrarSesion(); d.close(); toast('Sesión cerrada.'); actualizar(); };
     } else {
       var f = d.querySelector('form');
       f.onsubmit = async function (e) {
@@ -224,8 +232,8 @@
 
   function iniciar() {
     $('version').textContent = VERSION;
-    $('lnk-transfer').href = (root.PINEHURST_CONFIG && PINEHURST_CONFIG.rutaTransfer) || '../medicion-transfer/';
-    $('btn-volver').onclick = function () { location.hash = '#inicio'; };
+    // Dentro de una pantalla de Transfer, "volver" regresa al inicio de Transfer; si no, al inicio de Maquinaria.
+    $('btn-volver').onclick = function () { location.hash = /^#transfer\/./.test(location.hash) ? '#transfer' : '#inicio'; };
     $('btn-sesion').onclick = dialogoSesion;
     window.addEventListener('hashchange', ir);
     window.addEventListener('online', function () { pintarSesion(); pintarCola(); });
@@ -235,7 +243,7 @@
     $('btn-tema').onclick = elegirTema;
     Cola.alCambiar(pintarCola);
     Cola.iniciar().then(pintarCola);
-    Nube.alCambiar(function () { pintarSesion(); pintarCola(); if (!location.hash || location.hash === '#inicio') refrescarInicio(); });
+    Nube.alCambiar(function () { pintarSesion(); pintarCola(); if (vistaDelHash() === 'inicio') refrescarInicio(); });
     pintarSesion(); ir();
     if (Nube.email()) {
       // Permisos actualizados en cada apertura (sin conexión se usan los últimos guardados)
@@ -261,6 +269,8 @@
     }
   }
 
-  root.App = { toast: toast, instalar: instalar, refrescarInicio: function () { if ($('v-inicio') && !$('v-inicio').hidden) refrescarInicio(); } };
+  /** Título de la barra (lo usan las subpantallas de Transfer). */
+  function titulo(t, sub) { $('titulo').textContent = t; $('subtitulo').textContent = sub || ''; }
+  root.App = { toast: toast, instalar: instalar, titulo: titulo, iniciarSesion: dialogoSesion, refrescarInicio: function () { if ($('v-inicio') && !$('v-inicio').hidden) refrescarInicio(); } };
   document.addEventListener('DOMContentLoaded', iniciar);
 })(self);
