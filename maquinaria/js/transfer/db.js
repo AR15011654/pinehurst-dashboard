@@ -243,6 +243,7 @@
     guardarLS(LS_CAT_AUD, aud);
     return o;
   }
+
   /** Guarda (alta o cambio) filas del catálogo. Solo administrador. Requiere conexión si hay nube. */
   async function catGuardar(t, filas) {
     if (!CAT_TABLAS[t]) throw new Error('Tabla de catálogo desconocida: ' + t);
