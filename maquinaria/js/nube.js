@@ -1,7 +1,7 @@
 /*
  * nube.js — Sesión y acceso a Supabase (REST).
- * Comparte la sesión con Medición Transfer (misma clave de localStorage y mismo formato),
- * así el usuario inicia sesión una sola vez para todos los módulos.
+ * Una sola sesión para todos los módulos (Transfer incluido). La clave de localStorage es la que usaba
+ * la app Medición Transfer, así los teléfonos que ya tenían sesión no tienen que volver a entrar.
  */
 (function (root) {
   'use strict';
@@ -183,7 +183,7 @@
   root.Nube = {
     config: config, sesion: sesion, email: email, esAdmin: esAdmin, correoDe: correoDe,
     perfil: perfil, nivel: nivel, puede: puede, cargarPerfil: cargarPerfil, funcion: funcion,
-    iniciarSesion: iniciarSesion, cerrarSesion: cerrarSesion, api: api, todas: todas,
+    iniciarSesion: iniciarSesion, cerrarSesion: cerrarSesion, api: api, todas: todas, sesionValida: sesionValida,
     alCambiar: function (fn) { oyentes.push(fn); },
     leerLS: leerLS, guardarLS: guardarLS
   };
