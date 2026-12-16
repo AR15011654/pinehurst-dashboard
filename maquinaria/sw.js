@@ -2,12 +2,16 @@
  * sw.js — Guarda la app en el teléfono para usarla sin conexión.
  * Cada vez que publiques cambios, aumenta VERSION.
  */
-var VERSION = 'v1.8.0';
+var VERSION = 'v1.9.0';
 var CACHE = 'maquinaria-' + VERSION;
 var ARCHIVOS = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/config.js', './js/nube.js', './js/xlsx-leer.js', './js/xlsx-escribir.js', './js/qr.js', './js/cola.js', './js/inventario.js', './js/usuarios.js', './js/app.js',
-  '../medicion-transfer/img/logo-blanco.png', '../medicion-transfer/js/jsQR.js',
+  // Módulo 1 · Transfer
+  './css/transfer.css', './js/transfer/db.js', './js/transfer/transfer.js',
+  '../medicion-transfer/js/calculos.js', '../medicion-transfer/js/maquinas.js', '../medicion-transfer/js/xlsx-mini.js',
+  '../medicion-transfer/js/importar-excel.js', '../medicion-transfer/js/admin.js',
+  '../medicion-transfer/img/logo-blanco.png', '../medicion-transfer/img/logo-color.png', '../medicion-transfer/js/jsQR.js',
   '../medicion-transfer/icons/icon-192.png', '../medicion-transfer/icons/apple-touch-icon.png'
 ];
 // Lector de códigos de barras para iPhone (se guarda para usarlo sin internet)
