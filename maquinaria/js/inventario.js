@@ -19,7 +19,8 @@
     asset_id: 'Asset ID', qr: 'QR', serie: 'Serie', tipo: 'Tipo de máquina', grupo: 'Grupo', fabricante: 'Fabricante',
     modelo: 'Modelo', linea: 'Línea / ubicación', estacion: 'Estación', estado: 'Estado', es_relevo: 'Máquina de relevo (PIT)', fuera_servicio: 'Fuera de servicio', notas: 'Notas',
     area: 'Área', maquina_especial: 'Máquina especial', especial_operacion: 'Operación', especial_estilo: 'Estilo', especial_linea: 'Línea (máquina especial)',
-    mesa_montaje: 'Mesa (transfer)', mesa_pareja: 'Otra máquina de la mesa', alimentacion: 'Alimentación (lockstitch)', puntada_seguridad: 'Puntada de seguridad (overlock)'
+    mesa_montaje: 'Mesa (transfer)', mesa_pareja: 'Otra máquina de la mesa', alimentacion: 'Alimentación (lockstitch)', puntada_seguridad: 'Puntada de seguridad (overlock)',
+    neumatica: 'Neumática', caparazon_serie: 'Serie del caparazón', caparazon_fabricante: 'Fabricante del caparazón', caparazon_modelo: 'Modelo del caparazón'
   };
   // Encabezados del Excel → campo. Lo que no esté aquí se guarda en "extra".
   var COLUMNAS_EXCEL = {
@@ -294,8 +295,9 @@
       if (f.relevo && !m.es_relevo) return false;
       if (!q) return true;
       if (qs && m.serie && QR.serie(m.serie).indexOf(qs) >= 0) return true;
+      if (qs && m.caparazon_serie && QR.serie(m.caparazon_serie).indexOf(qs) >= 0) return true;
       if (qc && ((m.asset_id && QR.codigo(m.asset_id) === qc) || (m.qr && QR.codigo(m.qr) === qc))) return true;
-      return [m.tipo, m.fabricante, m.modelo, m.linea, m.grupo, m.notas, m.especial_operacion].some(function (v) { return v && norm(v).indexOf(q) >= 0; });
+      return [m.tipo, m.fabricante, m.modelo, m.linea, m.grupo, m.notas, m.especial_operacion, m.caparazon_fabricante, m.caparazon_modelo, m.neumatica ? 'NEUMATICA' : ''].some(function (v) { return v && norm(v).indexOf(q) >= 0; });
     });
   }
 
@@ -521,6 +523,7 @@
       '<span class="maq-serie">' + esc(nombreMaq(m)) +
         (m.fuera_servicio ? ' <em class="tag tag-mal">Fuera de servicio</em>' : '') +
         (m.es_relevo ? ' <em class="tag tag-relevo">Relevo</em>' : '') + (m.maquina_especial ? ' <em class="tag tag-especial">Especial</em>' : '') +
+        (m.neumatica ? ' <em class="tag tag-neum">Neumática</em>' : '') +
         (esTransfer(m) && m.mesa_montaje ? ' <em class="tag tag-mesa">' + (m.mesa_montaje === 'DOBLE' ? 'Mesa doble' : 'Individual') + '</em>' : '') +
         tagsClasif(m) +
         (m._pendiente ? ' <em class="tag tag-pend">' + (m._pendiente === 'error' ? 'Error al sincronizar' : 'Pendiente') + '</em>' : '') + '</span>' +
@@ -1124,7 +1127,9 @@
     if (!m) return;
     var admin = puede();
     var fila = function (k, v) { return '<tr><th>' + esc(ETIQUETAS[k] || k) + '</th><td>' + v + '</td></tr>'; };
-    var filas = ['serie', 'tipo', 'grupo', 'fabricante', 'modelo'].map(function (k) { return fila(k, esc(m[k] || '—')); }).join('') +
+    var filas = (m.neumatica ? fila('neumatica', 'Sí · cabezal de costura + caparazón neumático (una sola máquina)') + '<tr><th colspan="2" class="ficha-sub">Cabezal de costura</th></tr>' : '') +
+      ['serie', 'tipo', 'grupo', 'fabricante', 'modelo'].map(function (k) { return fila(k, esc(m[k] || '—')); }).join('') +
+      (m.neumatica ? '<tr><th colspan="2" class="ficha-sub">Caparazón neumático</th></tr>' + ['caparazon_serie', 'caparazon_fabricante', 'caparazon_modelo'].map(function (k) { return fila(k, esc(m[k] || '—')); }).join('') : '') +
       fila('area', esc(m.area ? NOMBRE_AREA[m.area] || m.area : '—')) +
       ['linea', 'estacion', 'estado'].map(function (k) { return fila(k, esc(m[k] || '—')); }).join('') +
       fila('asset_id', m.asset_id ? esc(m.asset_id) + (problemasDe(m).assetRep ? ' <em class="tag tag-mal">Repetido</em>' : '') : (m._pendiente ? '<i>Se asigna al sincronizar</i>' : '<i>Sin Asset ID</i>')) +
@@ -1196,6 +1201,8 @@
 
   function editar(m, previo, alTerminar) {
     var nuevo = !m; m = m || Object.assign({ estado: 'ACTIVO', es_relevo: false, maquina_especial: false }, previo || {});
+    // La opción Neumática se activa cuando el servidor ya tiene las columnas (supabase/10-neumatica.sql).
+    var hayNeum = lista().some(function (x) { return 'neumatica' in x && !x._pendiente; });
     var campo = function (k, req, extra) {
       return '<div class="campo"><label for="f-' + k + '">' + ETIQUETAS[k] + (req ? ' <b class="req">*</b>' : '') + '</label>' +
         '<input id="f-' + k + '" name="' + k + '" value="' + esc(m[k] || '') + '" autocomplete="off"' + (extra || '') + '>' +
@@ -1208,7 +1215,17 @@
         campo('serie', false, ' autocapitalize="characters" maxlength="80"') +
         campoEscaner('qr', 'QR', m.qr, ' maxlength="120"') +
         htmlAssetFormulario(m, nuevo) +
+        '<label class="chk campo campo-neum"><input type="checkbox" name="neumatica"' + (m.neumatica ? ' checked' : '') + (hayNeum ? '' : ' disabled') + '> <span><b>Neumática</b> <small>(cabezal de costura + caparazón neumático con un solo QR)</small>' +
+          (hayNeum ? '' : '<small class="neum-falta"><br>Falta instalar en Supabase el script 10-neumatica.sql.</small>') + '</span></label>' +
       '</div>' +
+      '<fieldset class="neum"' + (m.neumatica ? '' : ' hidden') + '><legend class="solo-lector">Máquina neumática</legend>' +
+        '<p class="nota">Las dos partes forman <b>una sola máquina</b>: comparten el QR, el Asset ID, la ubicación y el estado.</p>' +
+        '<div class="neum-parte"><h5>1 · Cabezal de costura</h5><div class="rejilla" data-cabezal></div></div>' +
+        '<div class="neum-parte"><h5>2 · Caparazón neumático</h5><div class="rejilla">' +
+          campo('caparazon_serie', false, ' autocapitalize="characters" maxlength="80"') +
+          selectLista('caparazon_fabricante', 'Fabricante', m.caparazon_fabricante, { mayus: true, de: ['caparazon_fabricante', 'fabricante'] }) +
+          selectLista('caparazon_modelo', 'Modelo', m.caparazon_modelo, { de: ['caparazon_modelo', 'modelo'] }) +
+        '</div></div></fieldset>' +
       '<h4>Máquina</h4><div class="rejilla">' +
         selectLista('tipo', ETIQUETAS.tipo, m.tipo, { req: true, mayus: true }) + selectLista('fabricante', ETIQUETAS.fabricante, m.fabricante, { mayus: true }) +
         selectLista('modelo', ETIQUETAS.modelo, m.modelo) + selectLista('grupo', ETIQUETAS.grupo, m.grupo, { mayus: true }) +
@@ -1255,6 +1272,16 @@
     form.addEventListener('change', function (e) { if (e.target.name === 'tipo') verAlim(); });
     form.addEventListener('input', function (e) { if (e.target.name === 'tipo') verAlim(); });
     form.elements.maquina_especial.onchange = function () { form.querySelector('.grupo-especial').hidden = this.value !== 'si'; };
+    // Neumática: Serie, Fabricante y Modelo pasan a "Cabezal de costura"; aparece "Caparazón neumático".
+    var cabezal = form.querySelector('[data-cabezal]'), lugares = ['serie', 'fabricante', 'modelo'].map(function (k) {
+      var w = form.elements[k].closest('.campo'), ph = document.createComment(k); w.parentNode.insertBefore(ph, w); return { w: w, ph: ph };
+    });
+    var verNeum = function () {
+      var si = form.elements.neumatica.checked;
+      form.querySelector('.neum').hidden = !si;
+      lugares.forEach(function (l) { if (si) cabezal.appendChild(l.w); else l.ph.parentNode.insertBefore(l.w, l.ph.nextSibling); });
+    };
+    form.elements.neumatica.onchange = verNeum; verNeum();
     form.addEventListener('input', function (e) { if (e.target.hasAttribute('aria-invalid')) { e.target.removeAttribute('aria-invalid'); var p = e.target.closest('.campo') && e.target.closest('.campo').querySelector('.error-campo'); if (p) p.hidden = true; } });
     d.querySelector('[data-a="cancelar"]').onclick = function () { d.close(); };
 
@@ -1262,10 +1289,13 @@
       e.preventDefault();
       limpiarErrores(form); alerta.hidden = true;
       var o = {};
-      ['serie', 'tipo', 'fabricante', 'modelo', 'grupo', 'linea', 'estacion', 'qr', 'notas', 'especial_operacion', 'especial_estilo', 'especial_linea'].forEach(function (k) { o[k] = valorCampo(form, k) || null; }); // Asset ID: lo asigna el sistema
-      var largo = { especial_operacion: 120 }, sobra = ['tipo', 'fabricante', 'modelo', 'grupo', 'linea', 'especial_operacion', 'especial_estilo', 'especial_linea'].filter(function (k) { return o[k] && o[k].length > (largo[k] || 80); })[0];
+      ['serie', 'tipo', 'fabricante', 'modelo', 'grupo', 'linea', 'estacion', 'qr', 'notas', 'especial_operacion', 'especial_estilo', 'especial_linea', 'caparazon_serie', 'caparazon_fabricante', 'caparazon_modelo'].forEach(function (k) { o[k] = valorCampo(form, k) || null; }); // Asset ID: lo asigna el sistema
+      var largo = { especial_operacion: 120 }, sobra = ['tipo', 'fabricante', 'modelo', 'grupo', 'linea', 'especial_operacion', 'especial_estilo', 'especial_linea', 'caparazon_fabricante', 'caparazon_modelo'].filter(function (k) { return o[k] && o[k].length > (largo[k] || 80); })[0];
       if (sobra) return marcarError(form, sobra, 'Máximo ' + (largo[sobra] || 80) + ' caracteres.');
-      ['serie', 'tipo', 'fabricante', 'grupo', 'linea', 'estacion', 'especial_linea'].forEach(function (k) { if (o[k]) o[k] = o[k].replace(/\s+/g, ' ').toUpperCase(); });
+      ['serie', 'tipo', 'fabricante', 'grupo', 'linea', 'estacion', 'especial_linea', 'caparazon_serie', 'caparazon_fabricante'].forEach(function (k) { if (o[k]) o[k] = o[k].replace(/\s+/g, ' ').toUpperCase(); });
+      o.neumatica = form.elements.neumatica.checked;
+      if (!o.neumatica) { o.caparazon_serie = null; o.caparazon_fabricante = null; o.caparazon_modelo = null; }
+      if (!hayNeum) ['neumatica', 'caparazon_serie', 'caparazon_fabricante', 'caparazon_modelo'].forEach(function (k) { delete o[k]; });
       o.estado = form.elements.estado.value; o.es_relevo = form.elements.es_relevo.checked; o.fuera_servicio = form.elements.fuera_servicio.checked;
       o.area = areaValida(form.elements.area.value);
       o.maquina_especial = form.elements.maquina_especial.value === 'si';
@@ -1276,7 +1306,7 @@
       if (o.maquina_especial && !o.especial_operacion) return marcarError(form, 'especial_operacion', 'Selecciona la operación (o elige Otro y escríbela).');
       if (o.maquina_especial && !o.especial_linea) return marcarError(form, 'especial_linea', 'Selecciona la línea de la máquina especial.');
       // Avisos (no bloquean): serie vacía o repetida, QR repetido.
-      if (!serieValida(o.serie) && !confirm('La máquina queda SIN SERIE' + (o.serie ? ' ("' + o.serie + '" no es una serie válida)' : '') + '. Aparecerá en "Revisar datos". ¿Guardar de todos modos?')) { marcarError(form, 'serie', 'Escribe la serie de la máquina.'); return; }
+      if (!serieValida(o.serie) && !confirm((o.neumatica ? 'El cabezal de costura queda SIN SERIE' : 'La máquina queda SIN SERIE') + (o.serie ? ' ("' + o.serie + '" no es una serie válida)' : '') + '. Aparecerá en "Revisar datos". ¿Guardar de todos modos?')) { marcarError(form, 'serie', 'Escribe la serie de la máquina.'); return; }
       var dupS = serieValida(o.serie) ? lista().filter(function (x) { return x.id !== m.id && serieValida(x.serie) && claveSerie(x.serie) === claveSerie(o.serie); }) : [];
       if (dupS.length && !confirm('La serie ' + o.serie + ' ya la tiene: ' + dupS.map(function (x) { return nombreMaq(x) + ' (' + (x.asset_id || 'sin Asset ID') + ')'; }).join(', ') + '. ¿Guardar de todos modos?')) { marcarError(form, 'serie', 'Serie repetida.'); return; }
       var dup = lista().filter(function (x) { return x.id !== m.id && o.qr && x.qr && QR.codigo(x.qr) === QR.codigo(o.qr); });
@@ -1483,7 +1513,7 @@
     var COLS = [
       ['Serie', 16], ['Tipo de máquina', 24], ['Grupo', 18], ['Fabricante', 16], ['Modelo', 16], ['Área', 12], ['Línea / ubicación', 16], ['Estación', 9],
       ['Estado', 14], ['Máquina de relevo (PIT)', 11], ['Fuera de servicio', 10], ['Máquina especial', 10], ['Operación', 18], ['Estilo', 14], ['Línea (máquina especial)', 14],
-      ['Mesa (transfer)', 13], ['Otra máquina de la mesa', 14], ['Alimentación (lockstitch)', 15], ['Puntada de seguridad (overlock)', 15], ['Asset ID', 26], ['QR', 14], ['Último escaneo', 16], ['Notas', 30],
+      ['Mesa (transfer)', 13], ['Otra máquina de la mesa', 14], ['Alimentación (lockstitch)', 15], ['Puntada de seguridad (overlock)', 15], ['Neumática', 10], ['Serie del caparazón', 16], ['Fabricante del caparazón', 16], ['Modelo del caparazón', 16], ['Asset ID', 26], ['QR', 14], ['Último escaneo', 16], ['Notas', 30],
       ['Último cambio', 16], ['Modificado por', 26], ['Último mantenimiento', 16]
     ];
     var filas1 = [
@@ -1502,7 +1532,8 @@
         { v: m.es_relevo ? 'Sí' : 'No', s: tc }, { v: m.fuera_servicio ? 'Sí' : 'No', s: tc }, { v: m.maquina_especial ? 'Sí' : 'No', s: tc },
         { v: m.especial_operacion, s: t }, { v: m.especial_estilo, s: t }, { v: m.especial_linea, s: tc },
         { v: esTransfer(m) ? (m.mesa_montaje === 'DOBLE' ? 'Doble' : m.mesa_montaje === 'INDIVIDUAL' ? 'Individual' : 'Sin registrar') : '', s: tc },
-        { v: par ? nombreMaq(par) : '', s: tc }, { v: esLockstitch(m) ? nombreAlim(m.alimentacion) : '', s: tc }, { v: esOverlock(m) ? nombreClasif(CLASIF[1], m.puntada_seguridad) : '', s: tc }, { v: m.asset_id, s: t }, { v: m.qr ? QR.codigo(m.qr) : '', s: tc },
+        { v: par ? nombreMaq(par) : '', s: tc }, { v: esLockstitch(m) ? nombreAlim(m.alimentacion) : '', s: tc }, { v: esOverlock(m) ? nombreClasif(CLASIF[1], m.puntada_seguridad) : '', s: tc },
+        { v: m.neumatica ? 'Sí' : 'No', s: tc }, { v: m.caparazon_serie, s: t }, { v: m.caparazon_fabricante, s: t }, { v: m.caparazon_modelo, s: t }, { v: m.asset_id, s: t }, { v: m.qr ? QR.codigo(m.qr) : '', s: tc },
         { v: fechaO(m.ultimo_escaneo_en), s: tf }, { v: m.notas, s: t }, { v: fechaO(m.modificado), s: tf }, { v: m.modificado_por, s: t },
         { v: x && x.u ? fechaO(x.u) : null, s: td }
       ]);
