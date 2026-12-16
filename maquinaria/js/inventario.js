@@ -952,6 +952,16 @@
     var TABS = [['seriesRep', 'Series repetidas', r.seriesRep.length], ['sinSerie', 'Sin serie', r.sinSerie.length],
       ['assetRep', 'Asset ID repetidos', r.assetRep.length], ['sinAsset', 'Sin Asset ID', r.sinAsset.length]];
     if (!r[revTab].length) { var t = TABS.filter(function (x) { return x[2]; })[0]; if (t) revTab = t[0]; }
+    var jefe = Nube.esAdmin();
+    // Botones de cada máquina: Editar · Ficha · Asset ID nuevo · Unir (en duplicados) · Eliminar (administrador)
+    var acciones = function (m, grupo, conAsset) {
+      return '<div class="rev-acc">' +
+        '<button type="button" class="btn" data-editar="' + esc(m.id) + '">Editar</button>' +
+        '<button type="button" class="btn" data-ficha="' + esc(m.id) + '">Ficha</button>' +
+        (conAsset ? '<button type="button" class="btn" data-asignar="' + esc(m.id) + '">Asset ID nuevo</button>' : '') +
+        (grupo !== undefined && jefe ? '<button type="button" class="btn" data-unir="' + grupo + '" data-maq="' + esc(m.id) + '">Unir…</button>' : '') +
+        (jefe ? '<button type="button" class="btn btn-borrar" data-eliminar="' + esc(m.id) + '">Eliminar</button>' : '') + '</div>';
+    };
     var item = function (m, extra) {
       return '<li class="rev-item"><button type="button" class="maq" data-editar="' + esc(m.id) + '">' +
         '<span class="maq-serie">' + esc(serieValida(m.serie) ? m.serie : (m.serie ? m.serie + ' (no válida)' : 'Sin serie')) + '</span>' +
@@ -961,19 +971,19 @@
         '<span class="tag tag-' + claseEstado(m.estado) + '">' + esc(m.estado || 'Sin estado') + '</span></button>' +
         (extra || '') + '</li>';
     };
-    var btnAsset = function (m) { return '<button type="button" class="btn btn-bloque" data-asignar="' + esc(m.id) + '">Asignar Asset ID nuevo (PH-…)</button>'; };
     var cuerpo;
     if (!r.total) cuerpo = '<p class="vacio">✓ Todo en orden: no hay series ni Asset ID repetidos o vacíos.</p>';
     else if (revTab === 'seriesRep' || revTab === 'assetRep') {
-      cuerpo = r[revTab].map(function (g) {
+      cuerpo = r[revTab].map(function (g, gi) {
         return '<div class="rev-grupo"><h4>' + (revTab === 'seriesRep' ? 'Serie ' : 'Asset ID ') + esc(g.clave) + ' · ' + g.maquinas.length + ' máquinas</h4>' +
-          '<ul class="lista-maq">' + g.maquinas.map(function (m, i) { return item(m, revTab === 'assetRep' && i > 0 ? btnAsset(m) : ''); }).join('') + '</ul></div>';
+          '<ul class="lista-maq">' + g.maquinas.map(function (m) { return item(m, acciones(m, gi, revTab === 'assetRep' || !m.asset_id)); }).join('') + '</ul></div>';
       }).join('') || '<p class="vacio">Nada en esta lista.</p>';
-      if (revTab === 'assetRep' && r.assetRep.length) cuerpo = '<p class="nota">Se deja el Asset ID a la primera máquina de cada grupo; a las demás se les puede asignar uno nuevo.</p>' + cuerpo;
+      if (r[revTab].length) cuerpo = '<p class="nota">' + (revTab === 'assetRep' ? 'Si son máquinas distintas, asigna un <b>Asset ID nuevo</b> a una de ellas. ' : 'Si son máquinas distintas, corrige la serie con <b>Editar</b>. ') +
+        'Si es la misma máquina registrada dos veces, usa <b>Unir…</b>: se queda una sola con los escaneos y el historial de las dos.</p>' + cuerpo;
     } else {
       cuerpo = (revTab === 'sinAsset' && r.sinAsset.length > 1 ? '<button type="button" class="btn btn-prim btn-bloque" data-a="asignar-todas">Asignar Asset ID a las ' + r.sinAsset.length + '</button>' : '') +
         (revTab === 'sinSerie' ? '<p class="nota">Incluye series vacías y valores como N/T o SS. Toca una máquina para escribir su serie.</p>' : '') +
-        '<ul class="lista-maq">' + r[revTab].map(function (m) { return item(m, revTab === 'sinAsset' ? btnAsset(m) : ''); }).join('') + '</ul>' || '<p class="vacio">Nada en esta lista.</p>';
+        '<ul class="lista-maq">' + r[revTab].map(function (m) { return item(m, acciones(m, undefined, revTab === 'sinAsset')); }).join('') + '</ul>' || '<p class="vacio">Nada en esta lista.</p>';
     }
     var d = dialogo('<div class="dlg-cab"><h3>Revisar datos</h3><p class="nota">' + (r.total ? esc(r.resumen) : 'Sin problemas') + '</p>' +
       '<div class="rev-tabs" role="tablist">' + TABS.map(function (t) {
@@ -990,9 +1000,23 @@
     });
     d.querySelectorAll('[data-asignar]').forEach(function (b) {
       b.onclick = async function () {
-        b.disabled = true; b.textContent = 'Asignando…'; al.hidden = true;
-        try { var f = await asignarAsset(buscarId(b.getAttribute('data-asignar'))); toast('Asset ID asignado: ' + f.asset_id, 'ok'); cerrar(); revisar(); }
-        catch (e) { al.hidden = false; al.textContent = msgError(e); b.disabled = false; b.textContent = 'Asignar Asset ID nuevo (PH-…)'; }
+        var m = buscarId(b.getAttribute('data-asignar'));
+        if (m.asset_id && !confirm('La máquina ' + nombreMaq(m) + ' tiene el Asset ID ' + m.asset_id + '. Se le asignará uno nuevo (PH-…). ¿Continuar?')) return;
+        var txt = b.textContent; b.disabled = true; b.textContent = 'Asignando…'; al.hidden = true;
+        try { var f = await asignarAsset(m); toast('Asset ID asignado: ' + f.asset_id, 'ok'); cerrar(); revisar(); }
+        catch (e) { al.hidden = false; al.textContent = msgError(e); b.disabled = false; b.textContent = txt; }
+      };
+    });
+    d.querySelectorAll('[data-ficha]').forEach(function (b) {
+      b.onclick = function () { var id = b.getAttribute('data-ficha'); cerrar(); ficha(id, function () { revisar(); }); };
+    });
+    d.querySelectorAll('[data-eliminar]').forEach(function (b) {
+      b.onclick = function () { var m = buscarId(b.getAttribute('data-eliminar')); cerrar(); eliminarMaquina(m, function () { revisar(); }); };
+    });
+    d.querySelectorAll('[data-unir]').forEach(function (b) {
+      b.onclick = function () {
+        var g = r[revTab][Number(b.getAttribute('data-unir'))];
+        cerrar(); unirMaquinas(g.maquinas, b.getAttribute('data-maq'), function () { revisar(); });
       };
     });
     var bt = d.querySelector('[data-a="asignar-todas"]');
@@ -1007,8 +1031,95 @@
     };
   }
 
+  // ---------- eliminar y unir duplicados (solo administrador; supabase/09-eliminar-unir.sql) ----------
+  function quitarDelCache(id) {
+    cache.filas = cache.filas.filter(function (x) { return x.id !== id; });
+    cache.filas.forEach(function (x) { if (x.mesa_pareja === id) { x.mesa_pareja = null; x.mesa_montaje = null; } });
+    delete escCache[id];
+    guardarCache();
+  }
+  function errorFuncion(e) {
+    if (/eliminar_maquina|unir_maquinas|PGRST202|Could not find the function/i.test(e.message)) return 'Falta instalar en Supabase el script 09-eliminar-unir.sql.';
+    return msgError(e);
+  }
+  function resumenMaq(m) {
+    return '<b>' + esc(nombreMaq(m)) + '</b> <span class="tag tag-' + claseEstado(m.estado) + '">' + esc(m.estado || 'Sin estado') + '</span><br><small>' +
+      esc([m.tipo, m.fabricante, m.modelo].filter(Boolean).join(' · ')) + '<br>Serie: ' + esc(m.serie || '—') + ' · Asset ID: ' + esc(m.asset_id || '—') +
+      (m.qr ? ' · QR: ' + esc(QR.codigo(m.qr)) : '') + '<br>' + esc(textoUbicacion(m)) + '</small>';
+  }
+  function eliminarMaquina(m, alTerminar) {
+    if (!m) return;
+    var volver = function () { if (alTerminar) alTerminar(); else pintar(); };
+    if (!Nube.esAdmin()) { toast('Solo el administrador puede eliminar máquinas.', 'mal'); return volver(); }
+    if (m._pendiente) { toast('Esta máquina tiene cambios guardados en el celular sin subir. Sincroniza primero.', 'mal'); return volver(); }
+    var d = dialogo('<form><div class="dlg-cab"><h3>Eliminar máquina</h3></div>' +
+      '<div class="rev-resumen">' + resumenMaq(m) + '</div>' +
+      '<p class="alerta-suave"><b>Se borra del inventario de forma definitiva</b>, junto con sus escaneos. En el historial queda una copia (quién, cuándo y por qué).' +
+      (m.mesa_montaje === 'DOBLE' ? ' La otra máquina de su mesa quedará como «Sin registrar».' : '') + '</p>' +
+      '<p class="nota">Si la máquina solo salió de servicio, mejor cámbiale el estado a <b>BAJA</b> con Editar.</p>' +
+      '<div class="campo"><label for="el-motivo">Motivo</label><input id="el-motivo" name="motivo" maxlength="200" placeholder="Ej. registrada dos veces" autocomplete="off"></div>' +
+      '<p class="alerta" hidden></p>' +
+      '<div class="acciones"><button type="submit" class="btn btn-peligro">Eliminar definitivamente</button><button type="button" class="btn" data-a="cancelar">Cancelar</button></div></form>');
+    var f = d.querySelector('form'), al = d.querySelector('.alerta');
+    d.querySelector('[data-a="cancelar"]').onclick = function () { d.close(); volver(); };
+    f.onsubmit = async function (e) {
+      e.preventDefault();
+      if (navigator.onLine === false) { al.hidden = false; al.textContent = 'Para eliminar se necesita internet.'; return; }
+      var b = f.querySelector('[type="submit"]'); b.disabled = true; b.textContent = 'Eliminando…'; al.hidden = true;
+      try {
+        var r = await Nube.api('POST', '/rest/v1/rpc/eliminar_maquina', { p_maquina: m.id, p_motivo: f.elements.motivo.value.trim() || null });
+        quitarDelCache(m.id);
+        d.close();
+        toast('Máquina ' + nombreMaq(m) + ' eliminada' + (r && r.escaneos ? ' (' + r.escaneos + ' escaneos)' : '') + '.', 'ok');
+        volver();
+      } catch (err) { al.hidden = false; al.textContent = errorFuncion(err); b.disabled = false; b.textContent = 'Eliminar definitivamente'; }
+    };
+  }
+  function unirMaquinas(maquinas, elegidaId, alTerminar) {
+    var volver = function () { if (alTerminar) alTerminar(); else pintar(); };
+    maquinas = maquinas.filter(function (x) { return buscarId(x.id); });
+    if (!Nube.esAdmin()) { toast('Solo el administrador puede unir máquinas.', 'mal'); return volver(); }
+    if (maquinas.length < 2) { toast('Ya no hay duplicados en este grupo.'); return volver(); }
+    if (maquinas.some(function (x) { return x._pendiente; })) { toast('Hay cambios de estas máquinas guardados en el celular sin subir. Sincroniza primero.', 'mal'); return volver(); }
+    var d = dialogo('<form><div class="dlg-cab"><h3>Unir duplicados</h3>' +
+      '<p class="nota">Elige la máquina que se <b>conserva</b>. Las demás se borran; sus escaneos y su historial pasan a la que se conserva, y los datos que le falten se completan con los de las otras (nunca se reemplaza un dato que ya tiene).</p></div>' +
+      maquinas.map(function (x) {
+        return '<label class="op-tema op-unir"><input type="radio" name="conservar" value="' + esc(x.id) + '"' + (x.id === elegidaId ? ' checked' : '') + '><span><span class="op-unir-txt">' + resumenMaq(x) + '</span></span></label>';
+      }).join('') +
+      '<p class="alerta" hidden></p>' +
+      '<div class="acciones"><button type="submit" class="btn btn-prim">Unir</button><button type="button" class="btn" data-a="cancelar">Cancelar</button></div></form>', 'dlg-completo');
+    var f = d.querySelector('form'), al = d.querySelector('.alerta');
+    if (!f.querySelector('input:checked')) f.querySelector('input').checked = true;
+    d.querySelector('[data-a="cancelar"]').onclick = function () { d.close(); volver(); };
+    f.onsubmit = async function (e) {
+      e.preventDefault();
+      if (navigator.onLine === false) { al.hidden = false; al.textContent = 'Para unir se necesita internet.'; return; }
+      var keep = f.querySelector('input:checked').value, otras = maquinas.filter(function (x) { return x.id !== keep; });
+      var mk = buscarId(keep);
+      if (!confirm('Se conservará ' + nombreMaq(mk) + ' y se borrará' + (otras.length > 1 ? 'n ' + otras.length + ' máquinas' : ' ' + nombreMaq(otras[0])) + '. ¿Continuar?')) return;
+      var b = f.querySelector('[type="submit"]'); b.disabled = true; al.hidden = true;
+      var hechas = 0;
+      try {
+        for (var i = 0; i < otras.length; i++) {
+          b.textContent = 'Uniendo ' + (i + 1) + ' de ' + otras.length + '…';
+          var r = await Nube.api('POST', '/rest/v1/rpc/unir_maquinas', { p_conservar: keep, p_eliminar: otras[i].id });
+          quitarDelCache(otras[i].id);
+          if (r && r.conservada) { var j = cache.filas.findIndex(function (x) { return x.id === keep; }); if (j >= 0) cache.filas[j] = Object.assign({}, cache.filas[j], r.conservada); guardarCache(); }
+          hechas++;
+        }
+        delete escCache[keep];
+        d.close();
+        toast('Listo: queda una sola máquina (' + nombreMaq(buscarId(keep)) + ').', 'ok');
+        volver();
+      } catch (err) {
+        al.hidden = false; al.textContent = (hechas ? hechas + ' unida' + (hechas > 1 ? 's' : '') + '; ' : '') + errorFuncion(err);
+        b.disabled = false; b.textContent = 'Unir';
+      }
+    };
+  }
+
   // ---------- ficha ----------
-  async function ficha(id) {
+  async function ficha(id, alCerrar) {
     var m = buscarId(id);
     if (!m) return;
     var admin = puede();
@@ -1038,10 +1149,12 @@
       '<h4>Historial de cambios</h4><div class="historial"><p class="nota">Cargando…</p></div>' +
       '<div class="acciones"><button type="button" class="btn btn-prim" data-a="escaneo">Registrar escaneo</button>' +
       (admin ? '<button type="button" class="btn" data-a="editar">Editar</button>' : '') +
+      (Nube.esAdmin() ? '<button type="button" class="btn btn-borrar" data-a="eliminar">Eliminar</button>' : '') +
       '<button type="button" class="btn" data-a="cerrar">Cerrar</button></div>', 'dlg-completo');
-    d.querySelector('[data-a="cerrar"]').onclick = function () { d.close(); };
+    d.querySelector('[data-a="cerrar"]').onclick = function () { d.close(); if (alCerrar) alCerrar(); };
+    var be = d.querySelector('[data-a="eliminar"]'); if (be) be.onclick = function () { d.close(); eliminarMaquina(m, alCerrar); };
     d.querySelector('[data-a="escaneo"]').onclick = function () { d.close(); registrarEscaneo(m, null); };
-    if (admin) d.querySelector('[data-a="editar"]').onclick = function () { d.close(); editar(m); };
+    if (admin) d.querySelector('[data-a="editar"]').onclick = function () { d.close(); editar(m, null, alCerrar); };
     var bp = d.querySelector('[data-a="pareja"]'); if (bp) bp.onclick = function () { d.close(); ficha(m.mesa_pareja); };
     escaneosDe(m, true).then(function (l) { var h = d.querySelector('[data-hist]'), u = d.querySelector('[data-ult]'); if (h) h.innerHTML = htmlEscaneos(l); if (u) u.innerHTML = htmlUltimo(m, l); });
     refrescarMantUna(m).then(function () { var x = d.querySelector('[data-mant]'); if (x) x.innerHTML = htmlMantenimiento(m); });
@@ -1049,7 +1162,9 @@
     try {
       var h = await Nube.api('GET', '/rest/v1/maquinas_historial?maquina_id=eq.' + encodeURIComponent(m.id) + '&order=fecha.desc&limit=50');
       hist.innerHTML = !h || !h.length ? '<p class="nota">Sin cambios registrados.</p>' : '<ul class="lista-hist">' + h.map(function (x) {
-        var det = x.accion === 'alta' ? 'Alta en el inventario' : Object.keys(x.despues || {}).map(function (k) {
+        var det = x.accion === 'alta' ? 'Alta en el inventario' :
+          x.accion === 'unida' ? 'Se unió con la máquina repetida ' + ((x.antes || {}).serie || (x.antes || {}).asset_id || '') + ' (' + ((x.despues || {}).escaneos || 0) + ' escaneos pasaron a esta máquina)' :
+          x.accion === 'eliminada' ? 'Eliminada' : Object.keys(x.despues || {}).map(function (k) {
           var v = function (val) { if (k === 'mesa_pareja' && val) { var p = buscarId(val); return p ? nombreMaq(p) : 'otra máquina'; } if (k === 'mesa_montaje') return val === 'DOBLE' ? 'Doble' : val === 'INDIVIDUAL' ? 'Individual' : 'Sin registrar'; if (k === 'alimentacion') return nombreAlim(val); if (k === 'puntada_seguridad') return nombreClasif(CLASIF[1], val); return fmtValor(val); };
           return (ETIQUETAS[k] || k) + ': ' + v((x.antes || {})[k]) + ' → ' + v(x.despues[k]);
         }).join('; ');
