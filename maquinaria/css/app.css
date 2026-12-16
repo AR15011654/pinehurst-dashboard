@@ -494,3 +494,14 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .op-unir-txt { display: block; line-height: 1.5; }
 .op-unir > span, .op-unir .op-unir-txt { display: block; }
 .op-unir .tag { display: inline-block; }
+
+/* v1.11 — Máquina neumática: cabezal de costura + caparazón neumático (un solo QR) */
+.campo-neum { border: 1px dashed var(--borde); border-radius: 12px; padding: 8px 12px; }
+.campo-neum small { color: var(--gris); font-weight: normal; }
+.neum { border: 1px solid var(--borde); border-radius: 14px; padding: 4px 12px 10px; margin: 10px 0 4px; }
+.neum > .nota { margin: 8px 0; }
+.neum-parte h5 { margin: 12px 0 6px; font-size: .95rem; color: var(--azul2, var(--texto)); }
+.campo-neum .neum-falta { color: var(--mal); }
+.tag-neum { background: #e8f0fe; color: #1a4fa0; }
+:root[data-tema="oscuro"] .tag-neum { background: #1d2f4d; color: #a9c7ff; }
+.ficha-sub { text-align: left; padding-top: 12px; font-size: .92rem; font-weight: 700; color: var(--azul2); }
