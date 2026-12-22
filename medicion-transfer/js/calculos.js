@@ -125,38 +125,32 @@
     return null;
   }
 
-  var TIPOS_PRESION = {
-    contacto_rubber: 'Presión de contacto sobre el rubber',
-    aire_manometro: 'Presión del aire del manómetro',
-    pendiente: 'Pendiente de confirmar'
-  };
-
   /**
    * Lectura objetivo del dinamómetro para una configuración del catálogo.
-   * conf: { presion_min_psi, presion_max_psi, tipo_presion }   rubber: { largo_cm, ancho_cm }
-   * Solo calcula si la presión del proveedor es presión de CONTACTO sobre el rubber y hay dimensiones.
-   * Devuelve { ok, motivos: [{codigo, texto}], presionObjetivo (= máximo), presionMin, presionMax, area, fuerza (= fuerzaMax), fuerzaMin, fuerzaMax }.
+   * conf: { presion_min_psi, presion_max_psi }   rubber: { largo_cm, ancho_cm }
+   * La presión del catálogo es SIEMPRE la del manómetro (aire). Fuerza = Pn × área del pistón (fuerzaTeoricaPiston).
+   * Presión teórica sobre el rubber = fuerza ÷ área del rubber.
+   * Devuelve { ok, motivos: [{codigo, texto}], presionObjetivo (= máximo), presionMin, presionMax, area, fuerza (= fuerzaMax),
+   *            fuerzaMin, fuerzaMax, rubberMinPsi, rubberMaxPsi }.
    */
   function fuerzaObjetivo(conf, rubber) {
     conf = conf || {}; rubber = rubber || {};
     var motivos = [];
     var obj = presionObjetivo(Number(conf.presion_min_psi), Number(conf.presion_max_psi));
-    var tipo = conf.tipo_presion || 'pendiente';
     var l = Number(rubber.largo_cm), a = Number(rubber.ancho_cm);
     if (obj === null) motivos.push({ codigo: 'sin-presion', texto: 'Falta el rango de presión en el catálogo.' });
-    if (tipo === 'pendiente') motivos.push({ codigo: 'tipo-pendiente', texto: 'Pendiente de confirmar el tipo de presión.' });
-    else if (tipo === 'aire_manometro') motivos.push({ codigo: 'aire', texto: 'La presión del proveedor es del aire del manómetro: no se convierte directamente en fuerza sobre el rubber.' });
-    else if (tipo !== 'contacto_rubber') motivos.push({ codigo: 'tipo-desconocido', texto: 'Tipo de presión no reconocido.' });
     if (!esPositivo(l) || !esPositivo(a)) motivos.push({ codigo: 'sin-dimensiones', texto: 'Faltan el largo y el ancho del rubber en el catálogo.' });
     var pmin = esPositivo(Number(conf.presion_min_psi)) ? Number(conf.presion_min_psi) : obj;
     if (obj !== null && pmin > obj) pmin = obj;
     var res = { ok: motivos.length === 0, motivos: motivos, presionObjetivo: obj, presionMin: obj === null ? null : pmin, presionMax: obj,
-      tipo: tipo, area: null, fuerza: null, fuerzaMin: null, fuerzaMax: null };
+      area: null, fuerza: null, fuerzaMin: null, fuerzaMax: null, rubberMinPsi: null, rubberMaxPsi: null };
     if (esPositivo(l) && esPositivo(a)) res.area = areaRect(l, a);
     if (res.ok) {
-      res.fuerza = fuerzaDesdeLbf(obj * res.area.in2);      // máximo del rango (valor de referencia)
-      res.fuerzaMax = res.fuerza;
-      res.fuerzaMin = fuerzaDesdeLbf(pmin * res.area.in2);  // mínimo del rango
+      res.fuerzaMin = fuerzaDesdeLbf(fuerzaTeoricaPiston(pmin).lbf);  // mínimo del rango
+      res.fuerzaMax = fuerzaDesdeLbf(fuerzaTeoricaPiston(obj).lbf);   // máximo del rango (valor de referencia)
+      res.fuerza = res.fuerzaMax;
+      res.rubberMinPsi = presionPsi(res.fuerzaMin.lbf, l, a);
+      res.rubberMaxPsi = presionPsi(res.fuerzaMax.lbf, l, a);
     }
     return res;
   }
@@ -283,7 +277,7 @@
     tablaEquivalencias: tablaEquivalencias, regresionLineal: regresionLineal,
     sugerirManometro: sugerirManometro, claveGrupo: claveGrupo,
     redondear: redondear, formatear: formatear,
-    parseRango: parseRango, presionObjetivo: presionObjetivo, fuerzaObjetivo: fuerzaObjetivo, TIPOS_PRESION: TIPOS_PRESION,
+    parseRango: parseRango, presionObjetivo: presionObjetivo, fuerzaObjetivo: fuerzaObjetivo,
     fuerzaTeoricaPiston: fuerzaTeoricaPiston, PISTON_DIAMETRO_MM: PISTON_DIAMETRO_MM,
     presionTeoricaRubber: presionTeoricaRubber, PSI_POR_MPA: PSI_POR_MPA
   };
