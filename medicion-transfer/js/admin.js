@@ -146,10 +146,8 @@
       var a = porId('cat_accesorios')[x.accesorio_id] || {}, r = porId('cat_rubbers')[x.rubber_id];
       img = U.imgHTML(a.imagen, a.codigo, 'thumb') + U.imgHTML(r ? r.imagen : null, 'rubber', 'thumb');
       titulo = '<b>' + esc(nombreDe('cat_clientes', a.cliente_id)) + ' · ' + esc(a.codigo || '?') + '</b>';
-      var obj = C.fuerzaObjetivo(x, r || {});
       det = esc(x.tela_id ? nombreDe('cat_telas', x.tela_id) : 'Sin tela') + ' · ' + esc(r ? r.nombre : 'Sin rubber') +
         '<br>Presión ' + esc(rangoTxt(x.presion_min_psi, x.presion_max_psi, 'psi') || x.presion_texto || '—') +
-        (obj.ok ? ' · <b>' + (obj.presionMin === obj.presionMax ? f(obj.fuerzaMax.lbf) : f(obj.fuerzaMin.lbf) + '–' + f(obj.fuerzaMax.lbf)) + ' lbf</b>' : '') +
         ' · Temp. ' + esc(rangoTxt(x.temperatura_min, x.temperatura_max, x.temperatura_unidad || '(sin unidad)') || x.temperatura_texto || '—') +
         ' · v' + esc(x.version || 1) + (x.origen ? ' · ' + esc(x.origen) : '');
       chips += x.estado === 'aprobado' ? chip('Aprobado', 'chip-ok') : chip('Pendiente de validar', 'chip-pend');
@@ -229,7 +227,7 @@
       h += campo('tipo', 'Tipo de rubber o molde', txt('tipo', x.tipo, ' maxlength="120" placeholder="Ej. Rubber rojo rígido"'));
       h += campo('descripcion', 'Descripción', txt('descripcion', x.descripcion, ' maxlength="300"'));
       h += '<div class="fila-2">' + campo('largo_cm', 'Largo (cm)', numero('largo_cm', x.largo_cm)) + campo('ancho_cm', 'Ancho (cm)', numero('ancho_cm', x.ancho_cm)) + '</div>';
-      h += '<p class="ayuda">Dimensiones del área efectiva de contacto. Si no las conoces, déjalas vacías: la app no calculará la lectura objetivo.</p>';
+      h += '<p class="ayuda">Dimensiones del área efectiva de contacto. Si no las conoces, déjalas vacías: no se podrá guardar el registro ni pasar a validación.</p>';
       h += campo('cliente_id', 'Cliente (opcional, para organizar)', selectHTML('cliente_id', opciones('cat_clientes', x.cliente_id, 'Sin cliente')));
       h += imagenCampo('imagen', x.imagen) + extrasCampo(x.imagenes_extra);
     } else if (t === 'cat_configuraciones') {
@@ -370,18 +368,15 @@
     if (!out) return;
     var x, r;
     try { x = leerForm(); r = rubberConMedidas(); } catch (e) { out.innerHTML = U.aviso('alerta', 'Revisa los números', esc(e.message)); return; }
-    var k = C.fuerzaObjetivo(x, r || {});
     var faltaAprobar = [];
     if (!x.accesorio_id) faltaAprobar.push('referencia');
     if (!x.rubber_id) faltaAprobar.push('rubber');
     if (!(x.presion_max_psi > 0)) faltaAprobar.push('presión');
     var html = '';
     if (x.estado === 'aprobado' && faltaAprobar.length) html += U.aviso('peligro', 'No se puede aprobar todavía', 'Falta: ' + faltaAprobar.join(', ') + '. Guárdala como pendiente de validar.');
-    if (k.ok) html += U.aviso('ok', 'Lectura del dinamómetro para el técnico',
-      (k.presionMin === k.presionMax ? '' : 'Mínima (' + k.presionMin + ' psi): ' + f(k.fuerzaMin.lbf) + ' lbf · ' + f(k.fuerzaMin.kgf) + ' kgf · ' + f(k.fuerzaMin.N) + ' N<br>') +
-      (k.presionMin === k.presionMax ? 'Valor único (' : 'Máxima (') + k.presionMax + ' psi): ' + f(k.fuerzaMax.lbf) + ' lbf · ' + f(k.fuerzaMax.kgf) + ' kgf · ' + f(k.fuerzaMax.N) + ' N');
-    else html += U.aviso('info', 'El técnico no verá una lectura objetivo', '<ul>' + k.motivos.map(function (m) { return '<li>' + esc(m.texto) + '</li>'; }).join('') + '</ul>' +
-      (x.estado === 'aprobado' && !faltaAprobar.length ? 'Puede aprobarse: verá los parámetros como instrucciones, sin fuerza objetivo.' : ''));
+    var sinMedidas = !(r && num(r.largo_cm) > 0 && num(r.ancho_cm) > 0);
+    html += U.aviso('info', 'Lo que verá el técnico', 'Presión del proveedor: <b>' + esc(rangoTxt(x.presion_min_psi, x.presion_max_psi, 'psi') || 'sin indicar') + '</b>.' +
+      (sinMedidas ? ' Faltan las medidas del rubber: sin ellas no se puede guardar el registro ni pasar a validación.' : ''));
     out.innerHTML = html;
   }
 
