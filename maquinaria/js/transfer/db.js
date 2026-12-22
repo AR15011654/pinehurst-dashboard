@@ -178,7 +178,7 @@
     CAT_TABLAS[t].columnas.forEach(function (c) { o[c] = f[c] === undefined ? null : f[c]; });
     if (o.activo === null) o.activo = true;
     if ((t === 'cat_accesorios' || t === 'cat_rubbers') && !Array.isArray(o.imagenes_extra)) o.imagenes_extra = [];
-    if (t === 'cat_configuraciones') { o.estado = o.estado || 'pendiente'; o.tipo_presion = o.tipo_presion || 'pendiente'; }
+    if (t === 'cat_configuraciones') { o.estado = o.estado || 'pendiente'; o.tipo_presion = 'aire_manometro'; /* siempre es la presión del manómetro */ }
     if (!o.id) o.id = nuevoId();
     return o;
   }
