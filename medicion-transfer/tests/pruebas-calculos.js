@@ -89,19 +89,9 @@ cerca('Igual a lbf ÷ área in²', C.presionPsi(30, 4.5, 1.1), 30 / C.areaRect(4
 igual('Muestra 39.10', C.formatear(C.presionMedida(4.5, 1.1, 30, 'lbf').presion.psi), '39.10');
 
 
-console.log('\n8) Catálogo — lectura objetivo del dinamómetro (presión del manómetro × área del pistón de 65 mm)');
-const man = (min, max) => ({ presion_min_psi: min, presion_max_psi: max });
-let o = C.fuerzaObjetivo(man(60, 60), { largo_cm: 4.5, ancho_cm: 1.1 });
-igual('60 psi → calcula', o.ok, true);
-cerca('60 psi → 308.60 lbf (ejemplo v3.2)', o.fuerza.lbf, 308.60, 0.005);
-const pn = 0.4 * C.PSI_POR_MPA, teo = C.presionTeoricaRubber(0.4, 45, 11);
-o = C.fuerzaObjetivo(man(pn, pn), { largo_cm: 4.5, ancho_cm: 1.1 });
-cerca('0.4 MPa → 298.39 lbf (ejemplo v3.3)', o.fuerza.lbf, 298.39, 0.005);
-cerca('0.4 MPa, 45 × 11 mm → 388.91 psi sobre el rubber', o.rubberMaxPsi, 388.91, 0.01);
-cerca('Coincide con presionTeoricaRubber', o.rubberMaxPsi, teo.psi, 1e-6);
-cerca('La fuerza no depende del rubber', C.fuerzaObjetivo(man(60, 60), { largo_cm: 9, ancho_cm: 7 }).fuerza.lbf, 308.60, 0.005);
-igual('Ignora el tipo_presion guardado antes', C.fuerzaObjetivo({ presion_max_psi: 60, tipo_presion: 'contacto_rubber' }, { largo_cm: 4, ancho_cm: 2 }).fuerza.lbf, C.fuerzaObjetivo(man(60, 60), { largo_cm: 4, ancho_cm: 2 }).fuerza.lbf);
-cerca('Cálculo inverso existente 30 lbf → psi', C.presionMedida(4.5, 1.1, 30, 'lbf').presion.psi, 39.10, 0.005);
+console.log('\n8) La app no calcula fuerza teórica (la da el proveedor)');
+igual('Sin fuerzaObjetivo ni fórmulas del pistón', [C.fuerzaObjetivo, C.fuerzaTeoricaPiston, C.presionTeoricaRubber].join(','), ',,');
+cerca('Presión medida: 30 lbf → psi', C.presionMedida(4.5, 1.1, 30, 'lbf').presion.psi, 39.10, 0.005);
 
 console.log('\n9) Regla del máximo del rango');
 igual('20-30 → 30', C.presionObjetivo(20, 30), 30);
@@ -117,30 +107,9 @@ igual('30 → 30..30', r4.min + '..' + r4.max, '30..30');
 igual('"160--165" → 160..165', C.parseRango('160--165').max, 165);
 igual('Conserva texto original', r3.texto, '25-30 psi');
 igual('Texto con varias pasadas no se convierte', C.parseRango('7 Segundos lado frontal. 7 segundos lado inferior.'), null);
-o = C.fuerzaObjetivo(man(20, 30), { largo_cm: 4, ancho_cm: 2 });
-igual('Rango 20-30 usa 30 psi', o.presionObjetivo, 30);
-
-console.log('\n9b) Lectura mínima y máxima del dinamómetro');
-o = C.fuerzaObjetivo(man(15, 20), { largo_cm: 4, ancho_cm: 2 });
-cerca('15 psi → mínima 77.15 lbf', o.fuerzaMin.lbf, 77.15, 0.005);
-cerca('20 psi → máxima 102.87 lbf', o.fuerzaMax.lbf, 102.87, 0.005);
-igual('Presión mínima / máxima', o.presionMin + ' / ' + o.presionMax, '15 / 20');
-o = C.fuerzaObjetivo(man(30, 30), { largo_cm: 4.5, ancho_cm: 1.1 });
-igual('Valor único: mínima = máxima', o.fuerzaMin.lbf, o.fuerzaMax.lbf);
-o = C.fuerzaObjetivo({ presion_max_psi: 60 }, { largo_cm: 4.5, ancho_cm: 1.1 });
-cerca('Solo máximo 60 → mínima = 308.60 lbf', o.fuerzaMin.lbf, 308.60, 0.005);
 const tr = C.parseRango('155-160');
 igual('Temperatura 155-160 → mín 155 / máx 160', tr.min + ' / ' + tr.max, '155 / 160');
 igual('Temperatura 160--165 → mín 160 / máx 165', C.parseRango('160--165').min + ' / ' + C.parseRango('160--165').max, '160 / 165');
-
-console.log('\n10) Bloqueos del cálculo');
-const motivos = (x) => x.motivos.map(m => m.codigo).join(',');
-o = C.fuerzaObjetivo(man(20, 30), { largo_cm: null, ancho_cm: 2 });
-igual('Sin largo → no calcula', o.ok, false);
-igual('Sin largo → motivo', motivos(o), 'sin-dimensiones');
-igual('Sin largo → sin fuerza', o.fuerza, null);
-igual('Sin presión → no calcula', motivos(C.fuerzaObjetivo({}, { largo_cm: 4, ancho_cm: 2 })), 'sin-presion');
-igual('Varios faltantes se informan juntos', motivos(C.fuerzaObjetivo({}, {})), 'sin-presion,sin-dimensiones');
 
 console.log('\n7) Validación de números');
 igual('"4,5" → 4.5', C.parseNumero('4,5'), 4.5);
@@ -148,14 +117,6 @@ igual('"abc" → NaN', Number.isNaN(C.parseNumero('abc')), true);
 igual('"" → NaN', Number.isNaN(C.parseNumero('')), true);
 igual('"1.2.3" → NaN', Number.isNaN(C.parseNumero('1.2.3')), true);
 igual('Formato 2 decimales', C.formatear(30.68996), '30.69');
-
-console.log('\n8) Presión teórica sobre el rubber (v3.3)');
-var pt = C.presionTeoricaRubber(0.4, 45, 11);
-igual('0.4 MPa → Pn 58.02 psi', C.formatear(pt.pnPsi), '58.02');
-igual('0.4 MPa, 45×11 mm → F 298.39 lbf', C.formatear(pt.fuerzaLbf), '298.39');
-igual('0.4 MPa, 45×11 mm → 388.91 psi', C.formatear(pt.psi), '388.91');
-igual('0.4 MPa, 45×11 mm → 2.681 MPa', C.formatear(pt.mpaRubber, 3), '2.681');
-igual('Equivale a Pn × área pistón ÷ área rubber', C.formatear(pt.pnPsi * pt.areaPistonMm2 / 495), '388.91');
 
 console.log('\nResultado: ' + (total - fallos) + '/' + total + ' pruebas correctas.');
 process.exit(fallos ? 1 : 0);
