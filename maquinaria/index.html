@@ -85,7 +85,7 @@
         <div class="modulos">
             <button type="button" class="modulo m-calculo" data-ir="vista-calculo">
               <span class="m-num"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v14m-5-5 5 5 5-5M5 21h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-              <span class="m-texto"><b>Cálculo de presión</b><small>Parámetros aprobados y lectura objetivo del dinamómetro</small></span>
+              <span class="m-texto"><b>Cálculo de presión</b><small>Parámetros aprobados y presión del proveedor</small></span>
               <span class="m-stats" data-stats="calculo_presion"></span>
             </button>
             <button type="button" class="modulo m-validacion" data-ir="vista-validacion">
@@ -113,7 +113,7 @@
 
       <!-- ================= 1. CÁLCULO DE PRESIÓN (guiado por el catálogo) ================= -->
       <section id="vista-calculo" class="t-vista" hidden>
-        <p class="ayuda">Elige la combinación. Se muestran los parámetros aprobados y la <span class="tag tag-fuerza">lectura objetivo del dinamómetro</span>.</p>
+        <p class="ayuda">Elige la combinación. Se muestran los parámetros aprobados y la <span class="tag tag-aire">presión del proveedor</span>.</p>
         <div id="cp-cat-aviso"></div>
 
         <div class="card">
@@ -144,31 +144,8 @@
 
         <div class="card resultados" id="cp-paso-res" hidden aria-live="polite">
           <div id="cp-objetivo"></div>
-          <div class="grupo-res" id="cp-teorica-bloque">
-            <h4>Presión teórica sobre el rubber</h4>
-            <div class="campo">
-              <label for="cp-mpa">Presión del manómetro (MPa)</label>
-              <input id="cp-mpa" type="text" inputmode="decimal" autocomplete="off" placeholder="Ej. 0.4">
-            </div>
-            <div id="cp-teorica" aria-live="polite"></div>
-            <p class="formula"><span class="formula-tit">Fórmula</span>Pn = MPa × 145.0377 · F = Pn × π × D² ÷ (4 × 645.16) · P = F × 645.16 ÷ (L × A) · D = 65 mm · L y A del rubber en mm</p>
-            <p class="vacio">Estimación teórica: supone que toda la fuerza del pistón pasa por el área del rubber; no incluye el peso de la plancha ni la fricción. Solo se muestra; no se guarda en los registros.</p>
-          </div>
           <h3>Parámetros</h3>
           <div id="cp-parametros"></div>
-          <details class="ayuda-mas">
-            <summary>¿Cómo se calcula y cuándo es válido?</summary>
-            <ul>
-              <li>Se calcula la lectura <b>mínima</b> con la presión mínima del rango aprobado y la <b>máxima</b> con la presión máxima (20–30 psi → lecturas para 20 y 30 psi). Con un valor único hay una sola lectura.</li>
-              <li>La presión del catálogo es la del <b>manómetro</b> (aire).</li>
-              <li>Presión teórica sobre el rubber (psi) = fuerza (lbf) × 6.4516 ÷ (largo × ancho en cm)</li>
-              <li>Fuerza (lbf) = presión del manómetro (psi) × π × D² ÷ (4 × 645.16), pistón D = 65 mm · kgf = lbf ÷ 2.20462262185 · N = lbf × 4.44822161526</li>
-              <li>Es válido solo si el dinamómetro mide <b>toda</b> la fuerza del pistón. No incluye el peso de la plancha ni la fricción.</li>
-              <li>La temperatura y el tiempo son instrucciones de aplicación; no intervienen en el cálculo.</li>
-              <li>Un cálculo correcto no valida la medición física: compruébala en Validación de presión.</li>
-            </ul>
-          </details>
-          <div id="cp-capacidad"></div>
           <div class="campo">
             <label for="cp-obs">Observaciones <span class="opcional">(opcional)</span></label>
             <textarea id="cp-obs" rows="2" maxlength="500"></textarea>
@@ -326,12 +303,6 @@
             </div>
           </div>
           <div id="rp-preview" class="preview" aria-live="polite"></div>
-          <div class="grupo-res" id="rp-piston-bloque">
-            <h4>Fuerza teórica del pistón</h4>
-            <p class="formula"><span class="formula-tit">Fórmula</span>F = Pn × π × D² ÷ (4 × 645.16) · D = 65 mm · π = 3.14159265</p>
-            <div id="rp-piston" aria-live="polite"></div>
-            <p class="vacio">Supone que la presión actúa sobre toda el área del pistón y que la cámara opuesta está descargada. No incluye el peso de la plancha ni las pérdidas por fricción.</p>
-          </div>
           <div class="fila-2 fila-valor-unidad">
             <div class="campo">
               <label for="rp-temp">Temperatura <span class="opcional">(opcional)</span></label>
