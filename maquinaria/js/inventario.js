@@ -993,10 +993,17 @@
         return '<button type="button" role="tab" class="rev-tab' + (t[0] === revTab ? ' activo' : '') + '" aria-selected="' + (t[0] === revTab) + '" data-tab="' + t[0] + '">' + t[1] + ' <b>' + t[2] + '</b></button>';
       }).join('') + '</div></div>' +
       '<div class="rev-cuerpo">' + cuerpo + '</div><p class="alerta" hidden></p>' +
-      '<div class="acciones"><button type="button" class="btn" data-a="cerrar">Cerrar</button></div>', 'dlg-completo');
+      '<div class="acciones">' + (jefe && r[revTab].length ? '<button type="button" class="btn btn-prim" data-a="excel">⬇ Descargar Excel</button>' : '') +
+      '<button type="button" class="btn" data-a="cerrar">Cerrar</button></div>', 'dlg-completo');
     var al = d.querySelector('.alerta');
     var cerrar = function () { d.close(); d.remove(); };
     d.querySelector('[data-a="cerrar"]').onclick = function () { cerrar(); pintar(); };
+    var bx = d.querySelector('[data-a="excel"]');
+    if (bx) bx.onclick = function () {
+      al.hidden = true;
+      try { exportarRevision(revTab, TABS.filter(function (t) { return t[0] === revTab; })[0][1], r[revTab]); }
+      catch (e) { al.hidden = false; al.textContent = 'No se pudo crear el Excel. Cierra y vuelve a abrir la app.'; }
+    };
     d.querySelectorAll('[data-tab]').forEach(function (b) { b.onclick = function () { cerrar(); revisar(b.getAttribute('data-tab')); }; });
     d.querySelectorAll('[data-editar]').forEach(function (b) {
       b.onclick = function () { var m = buscarId(b.getAttribute('data-editar')); cerrar(); editar(m, null, function () { revisar(); }); };
@@ -1722,6 +1729,43 @@
     return blob;
   }
 
+  // ---------- Revisar datos: Excel de la lista que se está viendo (solo administrador) ----------
+  function exportarRevision(clave, titulo, datos) {
+    if (!Nube.esAdmin()) return toast('Solo el administrador puede exportar el inventario.', 'aviso');
+    var porGrupo = clave === 'seriesRep' || clave === 'assetRep';
+    var L = []; // [máquina, código repetido, número de grupo]
+    if (porGrupo) datos.forEach(function (g, i) { g.maquinas.forEach(function (m) { L.push([m, g.clave, i]); }); });
+    else datos.forEach(function (m, i) { L.push([m, '', i]); });
+    var ahora = new Date(), dos = function (x) { return ('0' + x).slice(-2); };
+    var COLS = [['Serie', 20], ['Tipo de máquina', 26], ['Fabricante', 18], ['Modelo', 18], ['Asset ID', 26], ['QR', 14], ['Área', 13], ['Línea / ubicación', 22], ['Estación', 10], ['Estado', 14], ['Última vez actualizado', 18], ['Último escaneo', 18]];
+    if (porGrupo) COLS.unshift([clave === 'seriesRep' ? 'Serie repetida' : 'Asset ID repetido', 20]);
+    var filas = [
+      [{ v: 'Revisar datos: ' + titulo, s: 'titulo', colspan: 6 }],
+      [{ v: 'Pinehurst MFG · Generado el ' + ahora.toLocaleString('es-HN', { dateStyle: 'long', timeStyle: 'short' }) + ' · ' + L.length + (L.length === 1 ? ' máquina' : ' máquinas'), s: 'subtitulo', colspan: 6 }],
+      null,
+      COLS.map(function (c) { return { v: c[0], s: 'encabezado' }; })
+    ];
+    L.forEach(function (x) {
+      var m = x[0], z = x[2] % 2 === 1, t = z ? 'cebra' : 'celda', tc = z ? 'cebraC' : 'celdaC', tf = z ? 'fechaCebra' : 'fecha'; // en repetidos, el color alterna por grupo
+      var f = [
+        { v: serieValida(m.serie) ? m.serie : (m.serie ? m.serie + ' (no válida)' : 'Sin serie'), s: t }, { v: m.tipo, s: t }, { v: m.fabricante, s: t }, { v: m.modelo, s: t },
+        { v: m.asset_id, s: t }, { v: m.qr ? QR.codigo(m.qr) : '', s: tc }, { v: m.area ? NOMBRE_AREA[m.area] || m.area : '', s: tc }, { v: m.linea, s: tc }, { v: m.estacion, s: tc },
+        { v: m.estado || 'Sin estado', s: estiloEstado(m.estado) }, { v: fechaO(m.modificado || m.creado), s: tf }, { v: fechaO(m.ultimo_escaneo_en), s: tf }
+      ];
+      if (porGrupo) f.unshift({ v: x[1], s: t });
+      filas.push(f);
+    });
+    var blob = XlsxEscribir.crear([{
+      nombre: titulo, columnas: COLS.map(function (c) { return c[1]; }), filas: filas, alturas: { 0: 30, 1: 18, 3: 24 }, congelar: { fila: 4, col: 1 },
+      filtro: 'A4:' + XlsxEscribir.columna(COLS.length - 1) + filas.length, titulosImprimir: '$4:$4', horizontal: true, ajustarAncho: true, pie: 'Pinehurst MFG · Revisar datos · ' + titulo
+    }], { titulo: 'Revisar datos: ' + titulo, autor: Nube.email() || '' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'Revisar-' + titulo.replace(/ /g, '-') + '-' + ahora.getFullYear() + '-' + dos(ahora.getMonth() + 1) + '-' + dos(ahora.getDate()) + '.xlsx';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
+    toast('Excel listo: ' + L.length + (L.length === 1 ? ' máquina.' : ' máquinas.'), 'ok');
+  }
 
   root.Inventario = { exportarExcel: exportarExcel,
     montar: function (el) {
