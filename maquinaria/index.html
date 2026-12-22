@@ -115,6 +115,15 @@
           <div data-maquina="cp"></div>
         </div>
 
+        <div class="card" id="cp-busqueda">
+          <div class="campo">
+            <label for="cp-buscar">Buscar referencia <span class="opcional">(opcional)</span></label>
+            <div class="voz-fila"><input id="cp-buscar" type="search" autocomplete="off" placeholder="Cliente o referencia"><button type="button" class="btn btn-voz" data-voz="cp-buscar" aria-label="Buscar por voz" aria-pressed="false" title="Buscar por voz"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+          </div>
+          <div id="cp-encontradas" class="opciones" aria-live="polite"></div>
+          <p class="ayuda">Toca el micrófono y di el cliente y la referencia. La voz necesita internet y la convierte en texto el servicio de voz del navegador o del celular (por ejemplo, Google o Apple).</p>
+        </div>
+
         <div class="card paso" id="cp-paso-cliente">
           <div class="campo">
             <label for="cp-cliente">Cliente</label>
@@ -289,7 +298,7 @@
             </div>
             <div class="campo">
               <label for="h-buscar">Buscar</label>
-              <input id="h-buscar" type="search" placeholder="Línea, montaje, usuario…">
+              <div class="voz-fila"><input id="h-buscar" type="search" placeholder="Línea, montaje, usuario…"><button type="button" class="btn btn-voz" data-voz="h-buscar" aria-label="Buscar por voz" aria-pressed="false" title="Buscar por voz"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
             </div>
           </div>
           <p id="h-conteo" class="msg"></p>
