@@ -4,7 +4,7 @@
  */
 (function (root) {
   'use strict';
-  var VERSION = 'v1.14.0';
+  var VERSION = 'v1.15.0';
   var VISTAS = {
     inicio: { titulo: 'Maquinaria', sub: 'Pinehurst MFG' },
     transfer: { titulo: 'Transfer', sub: 'Módulo 1', montar: function (el) { Transfer.montar(el); } },
