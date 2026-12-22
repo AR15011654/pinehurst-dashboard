@@ -325,6 +325,7 @@
     opciones = opciones || {};
     if (!VISTAS[id]) id = 'vista-inicio';
     if (id === 'vista-catalogo' && !DB.esAdmin()) { toast('El catálogo de parámetros es solo para el administrador.', true); id = 'vista-inicio'; opciones.reemplazar = true; }
+    pararVoz();
     vistaActual = id;
     $$('.t-vista', $('#v-transfer')).forEach(function (v) { v.hidden = v.id !== id; });
     window.App.titulo(VISTAS[id].titulo, VISTAS[id].sub);
@@ -592,6 +593,7 @@
         (r && r.descripcion ? esc(r.descripcion) + ' · ' : '') + dims + (deTela.length === 1 ? ' · única opción aprobada' : ''));
     }).join('');
 
+    if ($('#cp-buscar').value) renderBusqueda();
     cargarImagenes($('#vista-calculo'));
     calcCalculo();
   }
@@ -680,6 +682,135 @@
     var el = $(sig);
     if (el && el.hidden) el = $('#cp-paso-res');
     if (el && !el.hidden) setTimeout(function () { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60);
+  }
+
+  // ======================================================
+  // BÚSQUEDA POR VOZ (Web Speech API del navegador)
+  // El audio solo se envía al servicio de voz del navegador mientras el botón está activo; la app no lo guarda.
+  // La voz solo escribe en el buscador: el técnico siempre elige la opción tocándola.
+  // ======================================================
+  var DIGITOS = { cero: '0', uno: '1', dos: '2', tres: '3', cuatro: '4', cinco: '5', seis: '6', siete: '7', ocho: '8', nueve: '9' };
+  var RELLENO = /^(busca|buscar|buscame|muestrame|quiero|de|del|la|el|los|las|cliente|referencia|parametros|guion|numero|por|favor)$/;
+  function sinAcentos(s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
+  /** "Buscar Peter Millar cero cero 55." → "Peter Millar 0055" (une los números dictados por partes). */
+  function limpiarVoz(t) {
+    var sal = [];
+    String(t || '').split(/[\s.,;:¿?¡!"-]+/).filter(Boolean).forEach(function (w) {
+      var n = sinAcentos(w);
+      if (RELLENO.test(n)) return;
+      if (DIGITOS[n]) w = DIGITOS[n];
+      if (/^\d+$/.test(w) && sal.length && /^\d+$/.test(sal[sal.length - 1])) sal[sal.length - 1] += w; else sal.push(w);
+    });
+    return sal.join(' ');
+  }
+  function palabras(t) { return sinAcentos(t).split(/[^a-z0-9]+/).filter(Boolean); }
+  /** Diferencia entre dos palabras (cuántas letras cambian), para tolerar errores del dictado. */
+  function distancia(a, b) {
+    var fila = [], i, j;
+    for (j = 0; j <= b.length; j++) fila[j] = j;
+    for (i = 1; i <= a.length; i++) {
+      var prev = fila[0]; fila[0] = i;
+      for (j = 1; j <= b.length; j++) { var t = fila[j]; fila[j] = Math.min(fila[j] + 1, fila[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = t; }
+    }
+    return fila[b.length];
+  }
+  /** Referencias aprobadas que coinciden con todas las palabras. Si no hay, busca palabras parecidas (los números deben coincidir). */
+  function buscarReferencias(texto) {
+    var ws = palabras(texto), accs = porId('cat_accesorios'), clis = porId('cat_clientes'), vistos = {}, lista = [];
+    if (!ws.length) return { lista: [], parecidas: false };
+    configsUtiles().forEach(function (c) {
+      if (vistos[c.accesorio_id]) return;
+      vistos[c.accesorio_id] = 1;
+      var a = accs[c.accesorio_id], t = clis[a.cliente_id].nombre + ' ' + a.codigo + ' ' + (a.descripcion || '');
+      lista.push({ acc: a, cliente: clis[a.cliente_id].nombre, junto: palabras(t).join(''), pals: palabras(t) });
+    });
+    lista.sort(function (x, y) { return (x.cliente + x.acc.codigo).localeCompare(y.cliente + y.acc.codigo); });
+    var ex = lista.filter(function (x) { return ws.every(function (w) { return x.junto.indexOf(w) >= 0; }); });
+    if (ex.length) return { lista: ex, parecidas: false };
+    var par = lista.filter(function (x) {
+      return ws.every(function (w) {
+        if (x.junto.indexOf(w) >= 0) return true;
+        return w.length >= 4 && !/\d/.test(w) && x.pals.some(function (p) { return !/\d/.test(p) && distancia(w, p) <= (w.length >= 6 ? 2 : 1); });
+      });
+    });
+    return { lista: par, parecidas: par.length > 0 };
+  }
+  function renderBusqueda() {
+    var t = $('#cp-buscar').value.trim(), cont = $('#cp-encontradas');
+    if (!t) { cont.innerHTML = ''; return; }
+    var r = buscarReferencias(t), MAX = 8;
+    if (!r.lista.length) { cont.innerHTML = vacio('Sin referencias aprobadas para “' + esc(t) + '”. Intenta solo con el cliente o elígelo en la lista.'); return; }
+    cont.innerHTML = '<p class="msg">' + (r.parecidas ? 'No hay coincidencia exacta. Parecidas:' : (r.lista.length === 1 ? '1 referencia.' : r.lista.length + ' referencias.') + ' Toca la correcta.') + '</p>' +
+      r.lista.slice(0, MAX).map(function (x) { return opcionHTML(x.acc.id, false, x.acc.imagen, x.cliente + ' · ' + x.acc.codigo, esc(x.acc.descripcion || '')); }).join('') +
+      (r.lista.length > MAX ? '<p class="msg">Hay ' + (r.lista.length - MAX) + ' más. Agrega la referencia para reducir la lista.</p>' : '');
+    cargarImagenes(cont);
+  }
+  function elegirEncontrada(id) {
+    var a = porId('cat_accesorios')[id];
+    if (!a) return;
+    limpiarDesde('cliente');
+    cpSel.cliente = a.cliente_id; ultimos['cp-cliente'] = a.cliente_id; guardarLS(LS_ULT, ultimos);
+    $('#cp-buscar').value = ''; renderBusqueda();
+    elegirOpcion('ref', id);
+  }
+
+  function botonVoz(id) {
+    return '<button type="button" class="btn btn-voz" data-voz="' + id + '" aria-label="Buscar por voz" aria-pressed="false" title="Buscar por voz"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>';
+  }
+  var voz = null; // { rec, id, antes, listo }
+  var USA_TECLADO = ' También puedes usar el micrófono del teclado.';
+  function pintarVoz(id, activo) {
+    $$('[data-voz]', $('#v-transfer')).forEach(function (b) {
+      var si = activo && b.dataset.voz === id;
+      b.classList.toggle('grabando', si); b.setAttribute('aria-pressed', String(si)); b.setAttribute('aria-label', si ? 'Detener' : 'Buscar por voz');
+    });
+  }
+  function pararVoz() {
+    if (!voz) return;
+    var v = voz; voz = null;
+    pintarVoz(v.id, false);
+    if (!v.listo && $('#' + v.id)) $('#' + v.id).value = v.antes;
+    try { v.rec.abort(); } catch (e) { /* ya estaba detenido */ }
+  }
+  function escucharVoz(id, idioma) {
+    if (voz) { var mismo = voz.id === id; pararVoz(); if (mismo) return; }
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { toast('Este navegador no permite buscar por voz. Usa el micrófono del teclado.', true); $('#' + id).focus(); return; }
+    if (navigator.onLine === false) { toast('La búsqueda por voz necesita internet. Escribe la búsqueda.', true); return; }
+    var rec = new SR(), v = { rec: rec, id: id, antes: $('#' + id).value, listo: false };
+    rec.lang = idioma || 'es-HN'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 5;
+    rec.onresult = function (e) {
+      if (voz !== v) return;
+      var r = e.results[e.results.length - 1], campo = $('#' + id), textos = [], i;
+      for (i = 0; i < r.length; i++) textos.push(limpiarVoz(r[i].transcript));
+      if (!r.isFinal) { campo.value = textos[0]; return; }
+      textos = textos.filter(Boolean);
+      if (!textos.length) return;
+      var mejor = textos[0];
+      // Entre lo que el servicio cree haber oído, se prefiere lo que existe en el catálogo
+      if (id === 'cp-buscar') {
+        mejor = textos.find(function (t) { var b = buscarReferencias(t); return b.lista.length && !b.parecidas; }) ||
+          textos.find(function (t) { return buscarReferencias(t).lista.length; }) || mejor;
+      }
+      v.listo = true; campo.value = mejor;
+      campo.dispatchEvent(new Event('input', { bubbles: true }));
+      pintarVoz(id, true);
+    };
+    rec.onerror = function (e) {
+      if (voz !== v) return;
+      pararVoz();
+      if (e.error === 'language-not-supported' && !idioma) { escucharVoz(id, 'es-MX'); return; }
+      if (e.error === 'aborted') return;
+      toast(e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'El micrófono o el servicio de voz no está permitido. Actívalo en los permisos del navegador.' + USA_TECLADO :
+        e.error === 'no-speech' ? 'No se escuchó nada. Acércate al micrófono e intenta otra vez.' :
+        e.error === 'network' ? 'Sin conexión con el servicio de voz.' + USA_TECLADO :
+        e.error === 'audio-capture' ? 'No se encontró un micrófono.' : 'No se pudo usar la búsqueda por voz.' + USA_TECLADO, true);
+    };
+    rec.onend = function () { if (voz !== v) return; var ok = v.listo; pararVoz(); if (!ok) toast('No se entendió. Intenta otra vez o escribe la búsqueda.', true); };
+    voz = v;
+    try { rec.start(); } catch (e) { pararVoz(); toast('No se pudo usar la búsqueda por voz.' + USA_TECLADO, true); return; }
+    pintarVoz(id, true);
+    if (!idioma) toast('Escuchando… habla ahora.');
   }
 
   function guardarCalculo() {
@@ -1058,10 +1189,11 @@
 
   function registrosFiltrados(tabla) {
     var maq = $('#h-maquina').value;
-    var q = $('#h-buscar').value.trim().toLowerCase();
+    var q = sinAcentos($('#h-buscar').value).split(/\s+/).filter(Boolean); // todas las palabras, en cualquier orden
     return DB.listar(tabla).filter(function (r) {
       if (maq && r.maquina_serie !== maq) return false;
-      if (q && [r.maquina_serie, r.linea_operacion, r.maquina_linea, r.montaje, r.observaciones, r.usuario_email, r.cliente, r.accesorio_codigo, r.accesorio_referencia, r.tela].join(' ').toLowerCase().indexOf(q) < 0) return false;
+      var tx = q.length ? sinAcentos([r.maquina_serie, r.linea_operacion, r.maquina_linea, r.montaje, r.observaciones, r.usuario_email, r.cliente, r.accesorio_codigo, r.accesorio_referencia, r.tela].join(' ')) : '';
+      if (!q.every(function (w) { return tx.indexOf(w) >= 0; })) return false;
       return true;
     }).sort(function (a, b) { return String(b.fecha || '').localeCompare(String(a.fecha || '')) || String(b.creado || '').localeCompare(String(a.creado || '')); });
   }
@@ -1378,6 +1510,8 @@
       if (b) accionBD(b.dataset.accion);
       var q = e.target.closest('[data-qr]');
       if (q) abrirQR(q.dataset.qr);
+      var z = e.target.closest('[data-voz]');
+      if (z) escucharVoz(z.dataset.voz);
     });
 
     // Validación al salir de un campo
@@ -1397,6 +1531,8 @@
       });
     });
     $$('[data-cambiar]').forEach(function (b) { b.addEventListener('click', function () { limpiarDesde(b.dataset.cambiar); renderCalculo(); }); });
+    $('#cp-buscar').addEventListener('input', renderBusqueda);
+    $('#cp-encontradas').addEventListener('click', function (e) { var b = e.target.closest('.opcion'); if (b) elegirEncontrada(b.dataset.valor); });
     $('#cp-a-pruebas').addEventListener('click', pasarAPruebas);
     $('#v-transfer').addEventListener('click', function (e) {
       var q = e.target.closest('[data-quitar-ctx]');
@@ -1485,7 +1621,7 @@
     $: $, $$: $$, esc: esc, f: f, num: num, toast: toast, aviso: aviso, vacio: vacio, fechaHora: fechaHora,
     imgHTML: imgHTML, cargarImagenes: cargarImagenes, abrirDialogo: abrirDialogo, cerrarDialogo: cerrarDialogo,
     mostrarVista: mostrarVista, abrirLogin: abrirLogin, accionBD: accionBD, refrescarCalculo: function () { renderCalculo(); },
-    descargar: descargar
+    descargar: descargar, botonVoz: botonVoz
   };
 
   // Se prepara al cargar Maquinaria (para sincronizar lo pendiente); la pantalla se dibuja al abrir el módulo.
