@@ -227,7 +227,7 @@
       h += campo('tipo', 'Tipo de rubber o molde', txt('tipo', x.tipo, ' maxlength="120" placeholder="Ej. Rubber rojo rígido"'));
       h += campo('descripcion', 'Descripción', txt('descripcion', x.descripcion, ' maxlength="300"'));
       h += '<div class="fila-2">' + campo('largo_cm', 'Largo (cm)', numero('largo_cm', x.largo_cm)) + campo('ancho_cm', 'Ancho (cm)', numero('ancho_cm', x.ancho_cm)) + '</div>';
-      h += '<p class="ayuda">Dimensiones del área efectiva de contacto. Si no las conoces, déjalas vacías: no se podrá guardar el registro ni pasar a validación.</p>';
+      h += '<p class="ayuda">Dimensiones del área efectiva de contacto. Si no las conoces, déjalas vacías: no se podrá guardar el registro ni pasar a pruebas.</p>';
       h += campo('cliente_id', 'Cliente (opcional, para organizar)', selectHTML('cliente_id', opciones('cat_clientes', x.cliente_id, 'Sin cliente')));
       h += imagenCampo('imagen', x.imagen) + extrasCampo(x.imagenes_extra);
     } else if (t === 'cat_configuraciones') {
@@ -376,7 +376,7 @@
     if (x.estado === 'aprobado' && faltaAprobar.length) html += U.aviso('peligro', 'No se puede aprobar todavía', 'Falta: ' + faltaAprobar.join(', ') + '. Guárdala como pendiente de validar.');
     var sinMedidas = !(r && num(r.largo_cm) > 0 && num(r.ancho_cm) > 0);
     html += U.aviso('info', 'Lo que verá el técnico', 'Presión del proveedor: <b>' + esc(rangoTxt(x.presion_min_psi, x.presion_max_psi, 'psi') || 'sin indicar') + '</b>.' +
-      (sinMedidas ? ' Faltan las medidas del rubber: sin ellas no se puede guardar el registro ni pasar a validación.' : ''));
+      (sinMedidas ? ' Faltan las medidas del rubber: sin ellas no se puede guardar el registro ni pasar a pruebas.' : ''));
     out.innerHTML = html;
   }
 
