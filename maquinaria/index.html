@@ -46,7 +46,7 @@
       <div class="modulos">
         <a class="modulo m-transfer" href="#transfer" data-modulo="transfer">
           <span class="m-num">1</span>
-          <span class="m-texto"><b>Transfer <em class="tag tag-gris m-solo" hidden>Solo consulta</em></b><small>Cálculo, validación y registro de presión en máquinas Heat Transfer</small></span>
+          <span class="m-texto"><b>Transfer <em class="tag tag-gris m-solo" hidden>Solo consulta</em></b><small>Parámetros y registro de pruebas en máquinas Heat Transfer</small></span>
           <span class="m-stats" id="st-transfer">Abrir</span>
         </a>
         <a class="modulo m-inventario" href="#inventario" data-modulo="inventario">
@@ -87,11 +87,6 @@
               <span class="m-num"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v14m-5-5 5 5 5-5M5 21h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
               <span class="m-texto"><b>Parámetros</b><small>Valores aprobados y presión del proveedor</small></span>
               <span class="m-stats" data-stats="calculo_presion"></span>
-            </button>
-            <button type="button" class="modulo m-validacion" data-ir="vista-validacion">
-              <span class="m-num"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 13l4-4M12 3v2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
-              <span class="m-texto"><b>Validación de presión</b><small>Presión promedio a partir de la lectura del dinamómetro</small></span>
-              <span class="m-stats" data-stats="validacion_presion"></span>
             </button>
             <button type="button" class="modulo m-pruebas" data-ir="vista-pruebas">
               <span class="m-num"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V4m0 16h16M8 16l4-5 3 3 5-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
@@ -152,92 +147,11 @@
           </div>
           <div class="acciones">
             <button type="button" class="btn btn-primario btn-grande" id="cp-guardar">Guardar registro</button>
-            <button type="button" class="btn" id="cp-a-validacion">Pasar a validación</button>
             <button type="button" class="btn" id="cp-a-pruebas">Pasar a registro de pruebas</button>
             <button type="button" class="btn" id="cp-compartir">Compartir</button>
           </div>
           <p id="cp-msg" class="msg" role="status"></p>
         </div>
-      </section>
-
-      <!-- ================= 2. VALIDACIÓN DE PRESIÓN ================= -->
-      <section id="vista-validacion" class="t-vista" hidden>
-        <p class="ayuda">Ingresa la <span class="tag tag-fuerza">fuerza estable del dinamómetro</span> para estimar la <span class="tag tag-presion">presión promedio sobre el rubber</span>. Esto no es la presión del aire del manómetro.</p>
-
-        <div id="vp-contexto"></div>
-        <div class="card">
-          <div data-maquina="vp"></div>
-          <div class="fila-2">
-            <div class="campo">
-              <label for="vp-largo">Largo del rubber <span class="u">cm</span></label>
-              <input id="vp-largo" type="text" inputmode="decimal" autocomplete="off" data-req="pos">
-              <p class="error"></p>
-            </div>
-            <div class="campo">
-              <label for="vp-ancho">Ancho del rubber <span class="u">cm</span></label>
-              <input id="vp-ancho" type="text" inputmode="decimal" autocomplete="off" data-req="pos">
-              <p class="error"></p>
-            </div>
-          </div>
-          <div class="fila-2 fila-valor-unidad">
-            <div class="campo">
-              <label for="vp-lectura">Lectura del dinamómetro</label>
-              <input id="vp-lectura" type="text" inputmode="decimal" autocomplete="off" data-req="pos" placeholder="Ej. 30.7">
-              <p class="error"></p>
-            </div>
-            <div class="campo">
-              <label for="vp-unidad">Unidad</label>
-              <select id="vp-unidad">
-                <option value="lbf">lbf</option>
-                <option value="kgf">kgf</option>
-                <option value="N">N</option>
-              </select>
-            </div>
-          </div>
-        </div>
-
-        <div class="card resultados" aria-live="polite">
-          <h3>Resultados para el rubber</h3>
-          <div id="vp-resultados"></div>
-          <div id="vp-capacidad"></div>
-        </div>
-
-        <div class="card">
-          <h3>Plancha <span class="opcional">(opcional)</span></h3>
-          <p class="ayuda">El área de la plancha se muestra como referencia. La presión sobre la plancha solo se calcula si confirmas que la fuerza medida corresponde a toda la fuerza aplicada sobre la plancha completa. En producción normalmente no toda la plancha está en contacto.</p>
-          <div class="fila-2">
-            <div class="campo">
-              <label for="vp-pl-largo">Largo de la plancha <span class="u">cm</span></label>
-              <input id="vp-pl-largo" type="text" inputmode="decimal" autocomplete="off" data-req="pos-opc" placeholder="Ej. 30">
-              <p class="error"></p>
-            </div>
-            <div class="campo">
-              <label for="vp-pl-ancho">Ancho de la plancha <span class="u">cm</span></label>
-              <input id="vp-pl-ancho" type="text" inputmode="decimal" autocomplete="off" data-req="pos-opc" placeholder="Ej. 20">
-              <p class="error"></p>
-            </div>
-          </div>
-          <label class="check">
-            <input type="checkbox" id="vp-pl-total">
-            <span>La fuerza medida corresponde a <b>toda</b> la fuerza aplicada sobre la plancha completa</span>
-          </label>
-          <div id="vp-pl-resultados" aria-live="polite"></div>
-        </div>
-
-        <div class="card">
-          <div class="campo">
-            <label for="vp-obs">Observaciones <span class="opcional">(opcional)</span></label>
-            <textarea id="vp-obs" rows="2" maxlength="500"></textarea>
-          </div>
-          <div class="acciones">
-            <button type="button" class="btn btn-primario btn-grande" id="vp-guardar">Guardar registro</button>
-            <button type="button" class="btn" id="vp-compartir">Compartir resultado</button>
-            <button type="button" class="btn" id="vp-a-pruebas">Pasar a registro de pruebas</button>
-          </div>
-          <p id="vp-msg" class="msg" role="status"></p>
-        </div>
-
-        <div class="avisos" data-avisos></div>
       </section>
 
       <!-- ================= 3. REGISTRO DE PRUEBAS ================= -->
@@ -364,7 +278,6 @@
 
         <div class="segmentos" role="tablist" aria-label="Módulo">
           <button type="button" role="tab" data-mod="calculo_presion">Parámetros</button>
-          <button type="button" role="tab" data-mod="validacion_presion">Validación</button>
           <button type="button" role="tab" data-mod="registro_pruebas">Pruebas</button>
         </div>
 
@@ -396,7 +309,7 @@
 
         <div class="card">
           <h3>Respaldo</h3>
-          <p class="ayuda">El respaldo (.json) contiene los registros de los tres módulos guardados en este teléfono.</p>
+          <p class="ayuda">El respaldo (.json) contiene todos los registros guardados en este teléfono.</p>
           <div class="acciones acciones-grid">
             <button type="button" class="btn" id="h-respaldo">Descargar respaldo</button>
             <label class="btn" for="h-importar" id="h-importar-lbl" tabindex="0">Importar respaldo</label>
