@@ -103,7 +103,7 @@
   var TITULOS = { cat_configuraciones: 'parámetros', cat_accesorios: 'referencia', cat_rubbers: 'rubber', cat_clientes: 'cliente', cat_proveedores: 'proveedor', cat_telas: 'tela' };
   function renderLista() {
     var t = tab, q = busqueda[t] || '';
-    var html = '<div class="card"><div class="barra-lista"><input type="search" id="ad-buscar" placeholder="Buscar…" value="' + esc(q) + '">' +
+    var html = '<div class="card"><div class="barra-lista"><div class="voz-fila"><input type="search" id="ad-buscar" placeholder="Buscar…" value="' + esc(q) + '">' + U.botonVoz('ad-buscar') + '</div>' +
       '<button type="button" class="btn btn-primario" id="ad-agregar">+ Agregar ' + TITULOS[t] + '</button></div>';
     if (t === 'cat_configuraciones') {
       html += '<div class="filtros">' + [['todas', 'Todas'], ['pendiente', 'Pendientes'], ['aprobado', 'Aprobadas'], ['faltan', 'Con datos faltantes'], ['inactivas', 'Desactivadas']].map(function (x) {
@@ -111,8 +111,8 @@
       }).join('') + '</div>';
     }
     var lista = cat()[t].slice();
-    var nq = norm(q);
-    if (nq) lista = lista.filter(function (x) { return norm(textoBusqueda(t, x)).indexOf(nq) >= 0; });
+    var nq = norm(q).split(/\s+/).filter(Boolean); // todas las palabras, en cualquier orden
+    if (nq.length) lista = lista.filter(function (x) { var tx = norm(textoBusqueda(t, x)); return nq.every(function (w) { return tx.indexOf(w) >= 0; }); });
     if (t === 'cat_configuraciones') {
       lista = lista.filter(function (x) {
         if (filtroConf === 'inactivas') return !x.activo;
