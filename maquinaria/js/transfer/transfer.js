@@ -326,6 +326,7 @@
     if (!VISTAS[id]) id = 'vista-inicio';
     if (id === 'vista-catalogo' && !DB.esAdmin()) { toast('El catálogo de parámetros es solo para el administrador.', true); id = 'vista-inicio'; opciones.reemplazar = true; }
     pararVoz();
+    cerrarBusqueda();
     vistaActual = id;
     $$('.t-vista', $('#v-transfer')).forEach(function (v) { v.hidden = v.id !== id; });
     window.App.titulo(VISTAS[id].titulo, VISTAS[id].sub);
@@ -551,10 +552,10 @@
     confs.forEach(function (c) { var a = accs[c.accesorio_id]; clientes[a.cliente_id] = clis[a.cliente_id].nombre; });
     var ids = Object.keys(clientes).sort(function (a, b) { return clientes[a].localeCompare(clientes[b]); });
     if (cpSel.cliente && !clientes[cpSel.cliente]) limpiarDesde('cliente');
-    var s = $('#cp-cliente');
-    s.innerHTML = '<option value="">' + (ids.length ? 'Selecciona el cliente…' : 'Sin clientes disponibles') + '</option>' +
-      ids.map(function (id) { return '<option value="' + esc(id) + '"' + (id === cpSel.cliente ? ' selected' : '') + '>' + esc(clientes[id]) + '</option>'; }).join('');
+    var s = $('#cp-buscar');
     s.disabled = !ids.length;
+    $$('#cp-flecha, [data-voz="cp-buscar"]').forEach(function (b) { b.disabled = !ids.length; });
+    if (!buscando) s.value = nombreCliente();
     $('#cp-paso-cliente').classList.toggle('resuelto', !!cpSel.cliente);
 
     // Referencias del cliente
@@ -593,7 +594,7 @@
         (r && r.descripcion ? esc(r.descripcion) + ' · ' : '') + dims + (deTela.length === 1 ? ' · única opción aprobada' : ''));
     }).join('');
 
-    if ($('#cp-buscar').value) renderBusqueda();
+    if (buscando) renderBusqueda();
     cargarImagenes($('#vista-calculo'));
     calcCalculo();
   }
@@ -735,23 +736,46 @@
     });
     return { lista: par, parecidas: par.length > 0 };
   }
+  // Campo único de cliente: "buscando" = lista abierta; "verTodos" = se abrió con la flecha (todos los clientes)
+  var buscando = false, verTodos = false;
+  function nombreCliente() { var c = cpSel.cliente && porId('cat_clientes')[cpSel.cliente]; return c ? c.nombre : ''; }
+  function abrirBusqueda(todos) {
+    buscando = true; verTodos = todos;
+    $('#cp-buscar').setAttribute('aria-expanded', 'true');
+    renderBusqueda();
+  }
+  function cerrarBusqueda() {
+    buscando = false; verTodos = false;
+    $('#cp-buscar').setAttribute('aria-expanded', 'false');
+    $('#cp-buscar').value = nombreCliente(); // sin elegir nada, queda el cliente que estaba
+    $('#cp-encontradas').innerHTML = ''; $('#cp-encontradas').hidden = true;
+  }
   function renderBusqueda() {
-    var t = $('#cp-buscar').value.trim(), cont = $('#cp-encontradas');
-    if (!t) { cont.innerHTML = ''; return; }
-    var r = buscarReferencias(t), MAX = 8;
-    if (!r.lista.length) { cont.innerHTML = vacio('Sin referencias aprobadas para “' + esc(t) + '”. Intenta solo con el cliente o elígelo en la lista.'); return; }
-    cont.innerHTML = '<p class="msg">' + (r.parecidas ? 'No hay coincidencia exacta. Parecidas:' : (r.lista.length === 1 ? '1 referencia.' : r.lista.length + ' referencias.') + ' Toca la correcta.') + '</p>' +
-      r.lista.slice(0, MAX).map(function (x) { return opcionHTML(x.acc.id, false, x.acc.imagen, x.cliente + ' · ' + x.acc.codigo, esc(x.acc.descripcion || '')); }).join('') +
-      (r.lista.length > MAX ? '<p class="msg">Hay ' + (r.lista.length - MAX) + ' más. Agrega la referencia para reducir la lista.</p>' : '');
+    var t = verTodos ? '' : $('#cp-buscar').value.trim(), ws = palabras(t), cont = $('#cp-encontradas'), MAX = 8;
+    var accs = porId('cat_accesorios'), clis = porId('cat_clientes'), refs = {};
+    configsUtiles().forEach(function (c) { var a = accs[c.accesorio_id]; (refs[a.cliente_id] = refs[a.cliente_id] || {})[a.id] = 1; });
+    var clientes = Object.keys(refs).map(function (id) { return clis[id]; }).sort(function (a, b) { return a.nombre.localeCompare(b.nombre); })
+      .filter(function (c) { var j = palabras(c.nombre).join(''); return ws.every(function (w) { return j.indexOf(w) >= 0; }); });
+    var r = ws.length ? buscarReferencias(t) : { lista: [], parecidas: false };
+    cont.hidden = false;
+    if (t && !clientes.length && !r.lista.length) { cont.innerHTML = vacio('Sin clientes ni referencias aprobadas para “' + esc(t) + '”.'); return; }
+    cont.innerHTML = (r.parecidas ? '<p class="msg">No hay coincidencia exacta. Parecidas:</p>' : '') +
+      clientes.map(function (c) { var n = Object.keys(refs[c.id]).length; return opcionHTML('c:' + c.id, c.id === cpSel.cliente, undefined, c.nombre, n + (n === 1 ? ' referencia' : ' referencias')); }).join('') +
+      r.lista.slice(0, MAX).map(function (x) { return opcionHTML('r:' + x.acc.id, false, x.acc.imagen, x.cliente + ' · ' + x.acc.codigo, esc(x.acc.descripcion || '')); }).join('') +
+      (r.lista.length > MAX ? '<p class="msg">Hay ' + (r.lista.length - MAX) + ' referencias más. Agrega el número para reducir la lista.</p>' : '');
     cargarImagenes(cont);
   }
-  function elegirEncontrada(id) {
-    var a = porId('cat_accesorios')[id];
-    if (!a) return;
-    limpiarDesde('cliente');
-    cpSel.cliente = a.cliente_id; ultimos['cp-cliente'] = a.cliente_id; guardarLS(LS_ULT, ultimos);
-    $('#cp-buscar').value = ''; renderBusqueda();
-    elegirOpcion('ref', id);
+  /** valor: "c:<id de cliente>" o "r:<id de referencia>" */
+  function elegirEncontrada(valor) {
+    var esRef = valor.slice(0, 2) === 'r:', id = valor.slice(2);
+    var cliente = esRef ? (porId('cat_accesorios')[id] || {}).cliente_id : id;
+    if (!cliente) return;
+    pararVoz();
+    if (esRef || cliente !== cpSel.cliente) limpiarDesde('cliente');
+    cpSel.cliente = cliente; ultimos['cp-cliente'] = cliente; guardarLS(LS_ULT, ultimos);
+    $('#cp-msg').textContent = '';
+    cerrarBusqueda();
+    if (esRef) elegirOpcion('ref', id); else renderCalculo();
   }
 
   function botonVoz(id) {
@@ -794,7 +818,6 @@
       }
       v.listo = true; campo.value = mejor;
       campo.dispatchEvent(new Event('input', { bubbles: true }));
-      pintarVoz(id, true);
     };
     rec.onerror = function (e) {
       if (voz !== v) return;
@@ -1518,10 +1541,6 @@
     $$('input[data-req]', $('#v-transfer')).forEach(function (el) { el.addEventListener('blur', function () { leer(el.id, false); }); });
 
     // Cálculo de presión
-    $('#cp-cliente').addEventListener('change', function () {
-      limpiarDesde('cliente'); cpSel.cliente = this.value; ultimos['cp-cliente'] = this.value; guardarLS(LS_ULT, ultimos);
-      $('#cp-msg').textContent = ''; renderCalculo();
-    });
     [['#cp-refs', 'ref'], ['#cp-telas', 'tela'], ['#cp-rubbers', 'rubber']].forEach(function (x) {
       $(x[0]).addEventListener('click', function (e) {
         var b = e.target.closest('.opcion');
@@ -1531,8 +1550,17 @@
       });
     });
     $$('[data-cambiar]').forEach(function (b) { b.addEventListener('click', function () { limpiarDesde(b.dataset.cambiar); renderCalculo(); }); });
-    $('#cp-buscar').addEventListener('input', renderBusqueda);
+    // Un solo campo: elegir con la flecha, escribir o hablar
+    $('#cp-buscar').addEventListener('input', function () { abrirBusqueda(false); });
+    $('#cp-buscar').addEventListener('click', function () { if (!buscando) { abrirBusqueda(true); this.select(); } });
+    $('#cp-buscar').addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { cerrarBusqueda(); return; }
+      if (e.key === 'ArrowDown') { e.preventDefault(); if (!buscando) abrirBusqueda(true); var o = $('#cp-encontradas .opcion'); if (o) o.focus(); return; }
+      if (e.key === 'Enter') { e.preventDefault(); var ops = $$('#cp-encontradas .opcion'); if (buscando && ops.length === 1) elegirEncontrada(ops[0].dataset.valor); }
+    });
+    if ($('#cp-flecha')) $('#cp-flecha').addEventListener('click', function () { if (buscando && verTodos) cerrarBusqueda(); else abrirBusqueda(true); });
     $('#cp-encontradas').addEventListener('click', function (e) { var b = e.target.closest('.opcion'); if (b) elegirEncontrada(b.dataset.valor); });
+    document.addEventListener('click', function (e) { if (buscando && !(voz && voz.id === 'cp-buscar') && document.contains(e.target) && !e.target.closest('#cp-paso-cliente')) cerrarBusqueda(); });
     $('#cp-a-pruebas').addEventListener('click', pasarAPruebas);
     $('#v-transfer').addEventListener('click', function (e) {
       var q = e.target.closest('[data-quitar-ctx]');
