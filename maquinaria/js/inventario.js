@@ -1734,9 +1734,17 @@
     return blob;
   }
 
-  // ---------- Revisar datos: Excel de una lista, o de todas con una hoja por lista (solo administrador) ----------
+  // ---------- Revisar datos: Excel de una lista, o de todas en una sola hoja para imprimir (solo administrador) ----------
   function dosDig(x) { return ('0' + x).slice(-2); }
   function maquinasTxt(n) { return n + (n === 1 ? ' máquina' : ' máquinas'); }
+  function filaRevision(m, z, soloFecha) {
+    var t = z ? 'cebra' : 'celda', tc = z ? 'cebraC' : 'celdaC', tf = (soloFecha ? 'fechaD' : 'fecha') + (z ? 'Cebra' : '');
+    return [
+      { v: serieValida(m.serie) ? m.serie : (m.serie ? m.serie + ' (no válida)' : 'Sin serie'), s: t }, { v: m.tipo, s: t }, { v: m.fabricante, s: t }, { v: m.modelo, s: t },
+      { v: m.asset_id, s: t }, { v: m.qr ? QR.codigo(m.qr) : '', s: tc }, { v: m.area ? NOMBRE_AREA[m.area] || m.area : '', s: tc }, { v: m.linea, s: tc }, { v: m.estacion, s: tc },
+      { v: m.estado || 'Sin estado', s: estiloEstado(m.estado) }, { v: fechaO(m.modificado || m.creado), s: tf }, { v: fechaO(m.ultimo_escaneo_en), s: tf }
+    ];
+  }
   function hojaRevision(clave, titulo, datos, generado) {
     var porGrupo = clave === 'seriesRep' || clave === 'assetRep';
     var L = []; // [máquina, código repetido, número de grupo]
@@ -1751,46 +1759,50 @@
       COLS.map(function (c) { return { v: c[0], s: 'encabezado' }; })
     ];
     L.forEach(function (x) {
-      var m = x[0], z = x[2] % 2 === 1, t = z ? 'cebra' : 'celda', tc = z ? 'cebraC' : 'celdaC', tf = z ? 'fechaCebra' : 'fecha'; // en repetidos, el color alterna por grupo
-      var f = [
-        { v: serieValida(m.serie) ? m.serie : (m.serie ? m.serie + ' (no válida)' : 'Sin serie'), s: t }, { v: m.tipo, s: t }, { v: m.fabricante, s: t }, { v: m.modelo, s: t },
-        { v: m.asset_id, s: t }, { v: m.qr ? QR.codigo(m.qr) : '', s: tc }, { v: m.area ? NOMBRE_AREA[m.area] || m.area : '', s: tc }, { v: m.linea, s: tc }, { v: m.estacion, s: tc },
-        { v: m.estado || 'Sin estado', s: estiloEstado(m.estado) }, { v: fechaO(m.modificado || m.creado), s: tf }, { v: fechaO(m.ultimo_escaneo_en), s: tf }
-      ];
-      if (porGrupo) f.unshift({ v: x[1], s: t });
+      var z = x[2] % 2 === 1, f = filaRevision(x[0], z); // en repetidos, el color alterna por grupo
+      if (porGrupo) f.unshift({ v: x[1], s: z ? 'cebra' : 'celda' });
       filas.push(f);
     });
-    return { n: L.length, hoja: {
+    return {
       nombre: titulo, columnas: COLS.map(function (c) { return c[1]; }), filas: filas, alturas: { 0: 30, 1: 18, 3: 32 }, congelar: { fila: 4, col: 1 },
       filtro: 'A4:' + XlsxEscribir.columna(COLS.length - 1) + filas.length, titulosImprimir: '$4:$4', horizontal: true, ajustarAncho: true, pie: 'Pinehurst MFG · Revisar datos · ' + titulo
-    } };
+    };
+  }
+  /** Todos los problemas en una sola hoja carta horizontal, con un título por problema. */
+  function hojaRevisionTodo(tabs, r, generado, distintas) {
+    var COLS = [['Serie', 17], ['Tipo de máquina', 29], ['Fabricante', 15], ['Modelo', 16], ['Asset ID', 22], ['QR', 11], ['Área', 11], ['Línea / ubicación', 20], ['Est.', 6], ['Estado', 13], ['Última vez actualizado', 12], ['Último escaneo', 11]];
+    var alturas = { 0: 26, 1: 18, 2: 28 }, filas = [
+      [{ v: 'Revisar datos', s: 'titulo', colspan: COLS.length }],
+      [{ v: generado + ' · ' + maquinasTxt(distintas) + ' por revisar', s: 'subtitulo', colspan: COLS.length }],
+      COLS.map(function (c) { return { v: c[0], s: 'encabezado' }; })
+    ];
+    tabs.forEach(function (t) {
+      var datos = r[t[0]], cuantas = datos.reduce(function (n, x) { return n + (x.maquinas ? x.maquinas.length : 1); }, 0);
+      alturas[filas.length] = 20;
+      filas.push([{ v: t[1] + ' · ' + (!cuantas ? 'ninguna máquina' : (datos[0].maquinas ? datos.length + (datos.length === 1 ? ' caso, ' : ' casos, ') : '') + maquinasTxt(cuantas)), s: 'seccion', colspan: COLS.length }]);
+      datos.forEach(function (x, i) { (x.maquinas || [x]).forEach(function (m) { filas.push(filaRevision(m, i % 2 === 1, true)); }); });
+    });
+    return {
+      nombre: 'Revisar datos', columnas: COLS.map(function (c) { return c[1]; }), filas: filas, alturas: alturas, congelar: { fila: 3, col: 0 },
+      titulosImprimir: '$3:$3', horizontal: true, ajustarAncho: true, pie: 'Pinehurst MFG · Revisar datos'
+    };
   }
   /** tabs = [[clave, título, cantidad], …] de la ventana Revisar datos; r = revision(). */
   function exportarRevision(tabs, r) {
     if (!Nube.esAdmin()) return toast('Solo el administrador puede exportar el inventario.', 'aviso');
     var ahora = new Date(), todo = tabs.length > 1, titulo = todo ? 'Todo' : tabs[0][1];
     var generado = 'Pinehurst MFG · Generado el ' + ahora.toLocaleString('es-HN', { dateStyle: 'long', timeStyle: 'short' });
-    var partes = tabs.map(function (t) { var h = hojaRevision(t[0], t[1], r[t[0]], generado); h.casos = r[t[0]].length; h.titulo = t[1]; return h; });
-    var hojas = partes.filter(function (h) { return h.n; }).map(function (h) { return h.hoja; });
-    if (todo) {
-      // Una máquina puede tener más de un problema: el total no la cuenta dos veces.
-      var ids = {};
-      tabs.forEach(function (t) { r[t[0]].forEach(function (x) { (x.maquinas || [x]).forEach(function (m) { ids[m.id] = 1; }); }); });
-      hojas.unshift({
-        nombre: 'Resumen', columnas: [30, 14, 14], alturas: { 0: 30, 1: 18, 3: 24 }, ajustarAncho: true, pie: 'Pinehurst MFG · Revisar datos',
-        filas: [[{ v: 'Revisar datos: resumen', s: 'titulo', colspan: 3 }], [{ v: generado, s: 'subtitulo', colspan: 3 }], null,
-          [{ v: 'Problema', s: 'encabezado' }, { v: 'Casos', s: 'encabezado' }, { v: 'Máquinas', s: 'encabezado' }]]
-          .concat(partes.map(function (h) { return [{ v: h.titulo, s: 'td' }, { v: h.casos, s: 'tdN' }, { v: h.n, s: 'tdN' }]; }))
-          .concat([[{ v: 'Máquinas distintas por revisar', s: 'totI' }, { v: '', s: 'totI' }, { v: Object.keys(ids).length, s: 'totN' }]])
-      });
-    }
-    var blob = XlsxEscribir.crear(hojas, { titulo: 'Revisar datos: ' + titulo, autor: Nube.email() || '' });
+    var ids = {}; // una máquina puede tener más de un problema: el total no la cuenta dos veces
+    tabs.forEach(function (t) { r[t[0]].forEach(function (x) { (x.maquinas || [x]).forEach(function (m) { ids[m.id] = 1; }); }); });
+    var n = Object.keys(ids).length;
+    var hoja = todo ? hojaRevisionTodo(tabs, r, generado, n) : hojaRevision(tabs[0][0], tabs[0][1], r[tabs[0][0]], generado);
+    var blob = XlsxEscribir.crear([hoja], { titulo: 'Revisar datos: ' + titulo, autor: Nube.email() || '' });
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = 'Revisar-' + titulo.replace(/ /g, '-') + '-' + ahora.getFullYear() + '-' + dosDig(ahora.getMonth() + 1) + '-' + dosDig(ahora.getDate()) + '.xlsx';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
-    toast('Excel listo: ' + (todo ? maquinasTxt(Object.keys(ids).length) + ' por revisar.' : maquinasTxt(partes[0].n) + '.'), 'ok');
+    toast('Excel listo: ' + maquinasTxt(n) + (todo ? ' por revisar.' : '.'), 'ok');
   }
 
   root.Inventario = { exportarExcel: exportarExcel,
