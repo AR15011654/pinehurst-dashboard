@@ -1,8 +1,8 @@
 /*
  * transfer.js — Módulo 1 de Pinehurst Maquinaria: Transfer (antes app Medición Transfer v3.3.1).
- * Cálculo, validación y registro de presión en máquinas Heat Transfer, historial y catálogo.
+ * Parámetros y registro de pruebas en máquinas Heat Transfer, historial y catálogo.
  * Usa la barra, la sesión, los permisos, el lector QR y los avisos de Maquinaria.
- * Navegación: #transfer · #transfer/calculo · #transfer/validacion · #transfer/pruebas · #transfer/historial · #transfer/catalogo
+ * Navegación: #transfer · #transfer/calculo · #transfer/pruebas · #transfer/historial · #transfer/catalogo
  */
 (function () {
   'use strict';
@@ -20,12 +20,11 @@
   var VISTAS = {
     'vista-inicio': { hash: '', titulo: 'Transfer', sub: 'Módulo 1 · Máquinas Heat Transfer' },
     'vista-calculo': { hash: 'calculo', titulo: 'Parámetros', sub: 'Transfer' },
-    'vista-validacion': { hash: 'validacion', titulo: 'Validación de presión', sub: 'Transfer' },
     'vista-pruebas': { hash: 'pruebas', titulo: 'Registro de pruebas', sub: 'Transfer' },
     'vista-historial': { hash: 'historial', titulo: 'Historial y reportes', sub: 'Transfer' },
     'vista-catalogo': { hash: 'catalogo', titulo: 'Catálogo de parámetros', sub: 'Transfer · Administrador' }
   };
-  var PREFIJO_TABLA = { cp: 'calculo_presion', vp: 'validacion_presion', rp: 'registro_pruebas' };
+  var PREFIJO_TABLA = { cp: 'calculo_presion', rp: 'registro_pruebas' };
 
   // ---------- Utilidades ----------
   function $(s, r) { return (r || document).querySelector(s); }
@@ -60,9 +59,9 @@
   var vistaActual = 'vista-inicio';
 
   var DEFAULTS = {
-    'vp-largo': '4.5', 'vp-ancho': '1.1', 'vp-pl-largo': '30', 'vp-pl-ancho': '20', 's-psi': '40'
+    's-psi': '40'
   };
-  var RECORDAR = Object.keys(DEFAULTS).concat(['vp-lectura', 'vp-unidad', 'rp-man-u', 'rp-fuerza-u', 'rp-temp-u']);
+  var RECORDAR = Object.keys(DEFAULTS).concat(['rp-man-u', 'rp-fuerza-u', 'rp-temp-u']);
 
   // ---------- Validación ----------
   function leer(id, forzar) {
@@ -103,7 +102,6 @@
     '<li>El manómetro mide presión del aire; el dinamómetro mide fuerza.</li>' +
     '<li>Confirma la capacidad y temperatura máxima de la celda antes de usarla.</li>' +
     '<li>No utilices los cálculos como ajuste de producción sin validar el montaje y los requisitos del proveedor del logo.</li></ul>');
-  var AVISO_PROMEDIO = aviso('info', 'Presión promedio estimada', TXT_PROMEDIO);
 
   function areaTiles(area) {
     return tile('area', 'Área', f(area.cm2), 'cm²') + tile('area', 'Área', f(area.in2), 'in²', 'Valor interno: ' + f(area.in2, 4) + ' in²');
@@ -174,8 +172,8 @@
     m.id = m.serie || ('QR ' + (m.qr || m.asset));
     return m;
   });
-  var sel = { cp: null, vp: null, rp: null };
-  var candidatos = { cp: [], vp: [], rp: [] };
+  var sel = { cp: null, rp: null };
+  var candidatos = { cp: [], rp: [] };
 
   function normSerie(s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
   function codigo(s) {
@@ -208,7 +206,7 @@
   }
 
   var LINEAS = []; for (var nl = 1; nl <= 50; nl++) LINEAS.push('L' + nl);
-  var PREFIJO_DE_TABLA = { calculo_presion: 'cp', validacion_presion: 'vp', registro_pruebas: 'rp' };
+  var PREFIJO_DE_TABLA = { calculo_presion: 'cp', registro_pruebas: 'rp' };
   /** Línea de operación elegida (L1–L50); muestra error si falta. */
   function exigirLinea(p) {
     var s = $('#' + p + '-linea'); if (!s) return null;
@@ -400,7 +398,8 @@
       var pend = DB.configurada() ? DB.pendientes(t) : 0;
       total += lista.length; totalHoy += nHoy;
       lista.forEach(function (r) { maqs[r.maquina_serie] = 1; });
-      $('[data-stats="' + t + '"]').innerHTML = '<span>Hoy <b>' + nHoy + '</b></span><span>Guardados <b>' + lista.length + '</b></span>' +
+      var caja = $('[data-stats="' + t + '"]');
+      if (caja) caja.innerHTML = '<span>Hoy <b>' + nHoy + '</b></span><span>Guardados <b>' + lista.length + '</b></span>' +
         (pend ? '<span class="pend">Por subir <b>' + pend + '</b></span>' : '');
     });
     var nMaq = Object.keys(maqs).length;
@@ -667,7 +666,7 @@
     res.hidden = false;
     $('#cp-objetivo').innerHTML = htmlObjetivo(d);
     $('#cp-parametros').innerHTML = htmlParametros(d);
-    ['cp-guardar', 'cp-a-validacion', 'cp-a-pruebas'].forEach(function (id) { $('#' + id).disabled = false; });
+    ['cp-guardar', 'cp-a-pruebas'].forEach(function (id) { $('#' + id).disabled = false; });
     cargarImagenes(res);
   }
 
@@ -719,8 +718,8 @@
     compartirTexto('Parámetros', textoCalculo(ultimoCalculo));
   }
 
-  // ---------- Contexto trasladado a Validación y Registro de pruebas ----------
-  var contexto = { vp: null, rp: null };
+  // ---------- Contexto trasladado a Registro de pruebas ----------
+  var contexto = { rp: null };
   function htmlContexto(p) {
     var x = contexto[p];
     if (!x) return '';
@@ -738,140 +737,17 @@
       if (contexto[p]) { el.value = String(contexto[p][k]); el.readOnly = true; } else el.readOnly = false;
     });
   }
-  function pasarDesdeCalculo(destino) {
+  function pasarAPruebas() {
     var d = ultimoCalculo;
     if (!d) { toast('Completa la selección primero.', true); return; }
     if (!(num(d.rubber && d.rubber.largo_cm) > 0 && num(d.rubber && d.rubber.ancho_cm) > 0)) { toast('El rubber no tiene dimensiones en el catálogo.', true); return; }
-    var p = destino === 'vista-validacion' ? 'vp' : 'rp';
-    if (p === 'rp') cancelarEdicion();
+    var p = 'rp';
+    cancelarEdicion();
     fijarContexto(p, d);
     if ($('#cp-linea').value) { $('#' + p + '-linea').value = $('#cp-linea').value; }
     if (sel.cp) { $('#' + p + '-maq').value = sel.cp.id; elegirMaquina(p, sel.cp); }
-    mostrarVista(destino);
-    if (p === 'vp') { calcValidacion(); $('#vp-lectura').focus(); toast('Ingresa la lectura del dinamómetro.'); }
-    else { previewPrueba(); renderSugerencia(); $('#rp-man').focus(); toast('Ingresa el manómetro y la fuerza medida.'); }
-  }
-
-  // ======================================================
-  // 2. VALIDACIÓN DE PRESIÓN
-  // ======================================================
-  var ultimaValidacion = null;
-  function calcValidacion() {
-    var l = leer('vp-largo'), a = leer('vp-ancho'), x = leer('vp-lectura');
-    var u = $('#vp-unidad').value;
-    if (!(l.ok && a.ok && x.ok)) {
-      ultimaValidacion = null;
-      $('#vp-resultados').innerHTML = vacio('Ingresa largo, ancho y la lectura del dinamómetro (números mayores que cero).');
-      $('#vp-capacidad').innerHTML = '';
-    } else {
-      var r = C.presionMedida(l.v, a.v, x.v, u);
-      ultimaValidacion = { l: l.v, a: a.v, x: x.v, u: u, r: r };
-      $('#vp-resultados').innerHTML =
-        grupo('Área del rubber', areaTiles(r.area)) +
-        grupo('<span class="tag tag-fuerza">Fuerza medida</span> (dinamómetro)', fuerzaTiles(r.fuerza, 'Fuerza')) +
-        grupo('<span class="tag tag-presion">Presión promedio estimada</span> sobre el rubber', presionTiles(r.presion, 'Presión')) +
-        htmlFormula(l.v, a.v, x.v, u, r) + htmlComparacion(r) + AVISO_PROMEDIO;
-      $('#vp-capacidad').innerHTML = htmlCapacidad(r.fuerza.lbf);
-    }
-    calcPlancha();
-  }
-  /** Compara la medición con la fuerza objetivo trasladada (si existe) desde Cálculo de presión (sin juzgar tolerancias). */
-  function htmlComparacion(r) {
-    var x = contexto.vp;
-    if (!x || x.ctx.fuerza_objetivo_lbf === null) return '';
-    var mn = x.ctx.fuerza_objetivo_min_lbf !== null && x.ctx.fuerza_objetivo_min_lbf !== undefined ? x.ctx.fuerza_objetivo_min_lbf : x.ctx.fuerza_objetivo_lbf;
-    var mx = x.ctx.fuerza_objetivo_lbf, v = r.fuerza.lbf;
-    var est = v < mn ? aviso('alerta', 'Por debajo del mínimo', 'Faltan ' + f(mn - v) + ' lbf para llegar a la lectura mínima.') :
-      v > mx ? aviso('alerta', 'Por encima del máximo', 'Sobran ' + f(v - mx) + ' lbf respecto a la lectura máxima.') :
-      aviso('ok', 'Dentro del rango del catálogo', 'La lectura está entre la mínima y la máxima.');
-    return grupo('Comparación con el rango del catálogo',
-      tile('fuerza', 'Mínima', f(mn), 'lbf', minMaxTxt(x.ctx.presion_objetivo_min_psi, x.ctx.presion_objetivo_min_psi, 'psi manómetro')) +
-      tile('fuerza principal', 'Medido', f(v), 'lbf', f(r.presion.psi) + ' psi sobre el rubber') +
-      tile('fuerza', 'Máxima', f(mx), 'lbf', minMaxTxt(x.ctx.presion_objetivo_psi, x.ctx.presion_objetivo_psi, 'psi manómetro'))) + est;
-  }
-  /** Muestra el cálculo paso a paso para poder revisarlo a mano en planta. */
-  function htmlFormula(l, a, x, u, r) {
-    var conv = u === 'lbf' ? '' :
-      '<div>' + (u === 'kgf' ? f(x) + ' kgf × 2.20462' : f(x) + ' N ÷ 4.44822') + ' = ' + f(r.fuerza.lbf) + ' lbf</div>';
-    return '<div class="formula"><span class="formula-tit">Cálculo</span>' + conv +
-      '<div>psi = ' + f(r.fuerza.lbf) + ' lbf × 6.4516 ÷ (' + f(l) + ' × ' + f(a) + ' cm) = <b>' + f(r.presion.psi) + ' psi</b></div></div>';
-  }
-  function datosPlancha() {
-    var l = leer('vp-pl-largo'), a = leer('vp-pl-ancho');
-    if (!(l.ok && a.ok) || l.vacio || a.vacio) return null;
-    var area = C.areaRect(l.v, a.v);
-    var total = $('#vp-pl-total').checked;
-    var pr = total && ultimaValidacion ? C.presionDesdePsi(C.presionPsi(ultimaValidacion.r.fuerza.lbf, l.v, a.v)) : null;
-    return { l: l.v, a: a.v, area: area, total: total, presion: pr };
-  }
-  function calcPlancha() {
-    var out = $('#vp-pl-resultados');
-    var d = datosPlancha();
-    if (!d) { out.innerHTML = vacio('Ingresa largo y ancho de la plancha para ver su área.'); return; }
-    var html = grupo('Área de la plancha', areaTiles(d.area));
-    if (!d.total) html += aviso('info', 'Presión sobre la plancha: no calculada', 'Marca la casilla solo si la fuerza medida corresponde a toda la fuerza aplicada sobre la plancha completa. No se asume que toda la plancha esté en contacto en producción.');
-    else if (!d.presion) html += vacio('Ingresa la lectura del dinamómetro arriba.');
-    else html += grupo('<span class="tag tag-presion">Presión promedio sobre la plancha completa</span>', presionTiles(d.presion, 'Plancha')) +
-      aviso('alerta', 'Resultado distinto al del rubber', 'Este valor reparte la fuerza en toda la plancha (' + f(d.area.cm2) + ' cm²). La presión sobre el logo se calcula con el área del rubber, arriba.');
-    out.innerHTML = html;
-  }
-
-  function guardarValidacion() {
-    var msg = $('#vp-msg');
-    var m = exigirMaquina('vp');
-    var l = leer('vp-largo', true), a = leer('vp-ancho', true), x = leer('vp-lectura', true);
-    var pl = leer('vp-pl-largo'), pa = leer('vp-pl-ancho');
-    if (!m || !(l.ok && a.ok && x.ok && pl.ok && pa.ok)) { msg.textContent = 'Completa la máquina y los datos marcados en rojo.'; msg.className = 'msg err'; return; }
-    var u = $('#vp-unidad').value;
-    var r = C.presionMedida(l.v, a.v, x.v, u);
-    ultimaValidacion = { l: l.v, a: a.v, x: x.v, u: u, r: r };
-    var d = datosPlancha();
-    var reg = Object.assign(datosMaquina(m), {
-      fecha: hoyISO(), usuario_email: usuarioActual(),
-      rubber_largo_cm: l.v, rubber_ancho_cm: a.v, area_cm2: r4(r.area.cm2), area_in2: r4(r.area.in2),
-      lectura_valor: x.v, lectura_unidad: u,
-      fuerza_lbf: r4(r.fuerza.lbf), fuerza_kgf: r4(r.fuerza.kgf), fuerza_n: r4(r.fuerza.N),
-      presion_psi: r4(r.presion.psi), presion_kgfcm2: r4(r.presion.kgfcm2), presion_bar: r4(r.presion.bar),
-      plancha_largo_cm: d ? d.l : null, plancha_ancho_cm: d ? d.a : null, plancha_area_cm2: d ? r4(d.area.cm2) : null,
-      fuerza_total_plancha: !!(d && d.total), plancha_presion_psi: d && d.presion ? r4(d.presion.psi) : null,
-      capacidad_celda: textoCapacidad(), observaciones: $('#vp-obs').value.trim() || null
-    }, contexto.vp ? contexto.vp.ctx : {});
-    guardarEnBD('validacion_presion', reg, msg, function () { $('#vp-obs').value = ''; elegirMaquina('vp', m); });
-  }
-
-  function compartirValidacion() {
-    if (!ultimaValidacion) { toast('Completa los datos primero.', true); return; }
-    var u = ultimaValidacion, r = u.r;
-    compartirTexto('Validación de presión', [
-      'VALIDACIÓN DE PRESIÓN — Medición Transfer',
-      'Máquina: ' + (sel.vp ? sel.vp.id + (sel.vp.linea ? ' (' + sel.vp.linea + ')' : '') : 'sin seleccionar'),
-      'Rubber: ' + f(u.l) + ' × ' + f(u.a) + ' cm (' + f(r.area.cm2) + ' cm² / ' + f(r.area.in2, 4) + ' in²)',
-      'Lectura del dinamómetro: ' + f(u.x) + ' ' + u.u + ' = ' + f(r.fuerza.lbf) + ' lbf = ' + f(r.fuerza.kgf) + ' kgf = ' + f(r.fuerza.N) + ' N',
-      'Presión promedio estimada sobre el rubber: ' + f(r.presion.psi) + ' psi = ' + f(r.presion.kgfcm2) + ' kgf/cm² = ' + f(r.presion.bar) + ' bar',
-      'Capacidad de la celda: ' + textoCapacidad(),
-      'Nota: presión promedio estimada; puede variar entre el centro y las esquinas. No es la presión del aire del manómetro.'
-    ].join('\n'));
-  }
-
-  function validacionAPruebas() {
-    if (!ultimaValidacion) { toast('Completa los datos primero.', true); return; }
-    cancelarEdicion();
-    if (contexto.vp) {
-      contexto.rp = contexto.vp;
-      $('#rp-contexto').innerHTML = htmlContexto('rp');
-      $('#rp-largo').readOnly = true; $('#rp-ancho').readOnly = true;
-      if (contexto.vp.ctx.fuerza_objetivo_lbf) $('#s-psi').value = String(C.redondear(C.presionPsi(contexto.vp.ctx.fuerza_objetivo_lbf, contexto.vp.largo, contexto.vp.ancho), 2));
-    }
-    $('#rp-largo').value = String(ultimaValidacion.l);
-    $('#rp-ancho').value = String(ultimaValidacion.a);
-    $('#rp-fuerza').value = String(ultimaValidacion.x);
-    $('#rp-fuerza-u').value = ultimaValidacion.u;
-    if ($('#vp-linea').value) $('#rp-linea').value = $('#vp-linea').value;
-    if (sel.vp) { $('#rp-maq').value = sel.vp.id; elegirMaquina('rp', sel.vp); }
     mostrarVista('vista-pruebas');
-    previewPrueba();
-    $('#rp-man').focus();
-    toast('Ingresa la presión del manómetro y guarda.');
+    previewPrueba(); renderSugerencia(); $('#rp-man').focus(); toast('Ingresa el manómetro y la fuerza medida.');
   }
 
   // ---------- Guardado común ----------
@@ -898,7 +774,7 @@
   // 3. REGISTRO DE PRUEBAS
   // ======================================================
   function derivadosPrueba(r) {
-    // Misma función que Validación de presión: psi = lbf × 6.4516 ÷ (largo × ancho)
+    // psi = lbf × 6.4516 ÷ (largo × ancho)
     var m = C.presionMedida(num(r.rubber_largo_cm), num(r.rubber_ancho_cm), num(r.fuerza_valor), r.fuerza_unidad);
     return { area: m.area, fuerza: m.fuerza, presion: m.presion, manPsi: C.presionAPsi(num(r.manometro_valor), r.manometro_unidad) };
   }
@@ -1298,7 +1174,8 @@
   }
   function xlsxTodo() {
     var maq = $('#h-maquina').value;
-    var hojas = Object.keys(DB.TABLAS).map(function (t) {
+    // Validación ya no tiene pantalla: su hoja solo sale si hay registros anteriores
+    var hojas = Object.keys(DB.TABLAS).filter(function (t) { return t !== 'validacion_presion' || DB.listar(t).length; }).map(function (t) {
       var lista = DB.listar(t).filter(function (r) { return !maq || r.maquina_serie === maq; })
         .sort(function (a, b) { return String(b.creado).localeCompare(String(a.creado)); });
       return { nombre: DB.TABLAS[t].nombre, filas: filasExport(t, lista) };
@@ -1475,11 +1352,11 @@
   function soloConsulta() { return !!DB.sesion() && DB.nivel() < 2; }
   function aplicarPermiso() {
     var solo = soloConsulta();
-    ['cp-guardar', 'vp-guardar', 'rp-guardar', 'h-importar-lbl'].forEach(function (id) { var b = $('#' + id); if (b) b.hidden = solo; });
+    ['cp-guardar', 'rp-guardar', 'h-importar-lbl'].forEach(function (id) { var b = $('#' + id); if (b) b.hidden = solo; });
     $$('[data-solo-consulta]', $('#v-transfer')).forEach(function (el) { el.hidden = !solo; });
   }
 
-  function recalcularTodo() { renderCalculo(); calcValidacion(); previewPrueba(); if (vistaActual === 'vista-pruebas') renderGraficas(); }
+  function recalcularTodo() { renderCalculo(); previewPrueba(); if (vistaActual === 'vista-pruebas') renderGraficas(); }
 
   // ======================================================
   // INICIO
@@ -1520,27 +1397,17 @@
       });
     });
     $$('[data-cambiar]').forEach(function (b) { b.addEventListener('click', function () { limpiarDesde(b.dataset.cambiar); renderCalculo(); }); });
-    $('#cp-a-validacion').addEventListener('click', function () { pasarDesdeCalculo('vista-validacion'); });
-    $('#cp-a-pruebas').addEventListener('click', function () { pasarDesdeCalculo('vista-pruebas'); });
+    $('#cp-a-pruebas').addEventListener('click', pasarAPruebas);
     $('#v-transfer').addEventListener('click', function (e) {
       var q = e.target.closest('[data-quitar-ctx]');
       if (!q) return;
       var p = q.dataset.quitarCtx;
       fijarContexto(p, null);
-      if (p === 'vp') calcValidacion(); else previewPrueba();
+      previewPrueba();
     });
     if (ultimos['cp-cliente']) cpSel.cliente = ultimos['cp-cliente'];
     $('#cp-guardar').addEventListener('click', guardarCalculo);
     $('#cp-compartir').addEventListener('click', compartirCalculo);
-
-    // Validación de presión
-    ['vp-largo', 'vp-ancho', 'vp-lectura', 'vp-unidad', 'vp-pl-largo', 'vp-pl-ancho'].forEach(function (id) {
-      $('#' + id).addEventListener($('#' + id).tagName === 'SELECT' ? 'change' : 'input', function () { recordar(id); calcValidacion(); });
-    });
-    $('#vp-pl-total').addEventListener('change', calcPlancha);
-    $('#vp-guardar').addEventListener('click', guardarValidacion);
-    $('#vp-compartir').addEventListener('click', compartirValidacion);
-    $('#vp-a-pruebas').addEventListener('click', validacionAPruebas);
 
     // Registro de pruebas
     $('#form-pruebas').addEventListener('submit', guardarPrueba);
@@ -1591,7 +1458,7 @@
     window.addEventListener('online', renderEstadoBD);
     window.addEventListener('offline', renderEstadoBD);
 
-    renderCalculo(); calcValidacion(); previewPrueba();
+    renderCalculo(); previewPrueba();
     renderEstadoBD(); aplicarPermiso();
     // Se sincroniza al abrir Maquinaria (sube lo pendiente aunque no se entre al módulo)
     if (DB.sesion() && DB.nivel() >= 1) DB.sincronizar();
