@@ -19,7 +19,7 @@
 
   var VISTAS = {
     'vista-inicio': { hash: '', titulo: 'Transfer', sub: 'Módulo 1 · Máquinas Heat Transfer' },
-    'vista-calculo': { hash: 'calculo', titulo: 'Cálculo de presión', sub: 'Transfer' },
+    'vista-calculo': { hash: 'calculo', titulo: 'Parámetros', sub: 'Transfer' },
     'vista-validacion': { hash: 'validacion', titulo: 'Validación de presión', sub: 'Transfer' },
     'vista-pruebas': { hash: 'pruebas', titulo: 'Registro de pruebas', sub: 'Transfer' },
     'vista-historial': { hash: 'historial', titulo: 'Historial y reportes', sub: 'Transfer' },
@@ -703,7 +703,7 @@
   function textoCalculo(d) {
     var c = d.conf, r = d.rubber || {};
     return [
-      'CÁLCULO DE PRESIÓN — Medición Transfer',
+      'PARÁMETROS — Medición Transfer',
       'Línea: ' + ($('#cp-linea').value || '—') + ' · Máquina: ' + (sel.cp ? sel.cp.id : 'sin seleccionar'),
       'Cliente: ' + d.cliente + ' · Referencia: ' + d.acc.codigo + (d.acc.descripcion ? ' (' + d.acc.descripcion + ')' : ''),
       'Tela: ' + (d.tela || 'no especificada') + ' · Proveedor: ' + (d.proveedor || '—'),
@@ -716,7 +716,7 @@
   }
   function compartirCalculo() {
     if (!ultimoCalculo) { toast('Completa la selección primero.', true); return; }
-    compartirTexto('Cálculo de presión', textoCalculo(ultimoCalculo));
+    compartirTexto('Parámetros', textoCalculo(ultimoCalculo));
   }
 
   // ---------- Contexto trasladado a Validación y Registro de pruebas ----------
