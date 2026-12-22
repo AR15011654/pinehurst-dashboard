@@ -476,7 +476,7 @@
       tela: d.tela, proveedor: d.proveedor,
       rubber: { nombre: r.nombre || null, tipo: r.tipo || null, descripcion: r.descripcion || null, largo_cm: num(r.largo_cm), ancho_cm: num(r.ancho_cm), imagen: r.imagen || null },
       temperatura: { texto: c.temperatura_texto, min: num(c.temperatura_min), max: num(c.temperatura_max), unidad: c.temperatura_unidad },
-      presion: { texto: c.presion_texto, min_psi: num(c.presion_min_psi), max_psi: num(c.presion_max_psi), tipo: c.tipo_presion, objetivo_min_psi: d.calc.presionMin, objetivo_max_psi: d.calc.presionMax },
+      presion: { texto: c.presion_texto, min_psi: num(c.presion_min_psi), max_psi: num(c.presion_max_psi), tipo: 'aire_manometro', objetivo_min_psi: d.calc.presionMin, objetivo_max_psi: d.calc.presionMax },
       lectura_dinamometro: d.calc.ok ? { min: { lbf: r4(d.calc.fuerzaMin.lbf), kgf: r4(d.calc.fuerzaMin.kgf), n: r4(d.calc.fuerzaMin.N) },
         max: { lbf: r4(d.calc.fuerzaMax.lbf), kgf: r4(d.calc.fuerzaMax.kgf), n: r4(d.calc.fuerzaMax.N) } } : null,
       tiempo: c.tiempo_texto, desprendimiento: { tipo: c.desprendimiento, texto: c.desprendimiento_texto },
@@ -486,7 +486,7 @@
       configuracion_id: c.id, configuracion_version: c.version || null, cliente: d.cliente, accesorio_codigo: d.acc.codigo || null,
       accesorio_referencia: d.acc.descripcion || null, tela: d.tela, proveedor: d.proveedor, rubber: d.rubber ? nombreRubber(d.rubber) : null,
       presion_rango: c.presion_texto || textoRango(c.presion_min_psi, c.presion_max_psi, 'psi'), presion_objetivo_psi: d.calc.presionObjetivo,
-      tipo_presion: c.tipo_presion, fuerza_objetivo_lbf: d.calc.ok ? r4(d.calc.fuerza.lbf) : null,
+      tipo_presion: 'aire_manometro', fuerza_objetivo_lbf: d.calc.ok ? r4(d.calc.fuerza.lbf) : null,
       fuerza_objetivo_kgf: d.calc.ok ? r4(d.calc.fuerza.kgf) : null, fuerza_objetivo_n: d.calc.ok ? r4(d.calc.fuerza.N) : null,
       presion_objetivo_min_psi: d.calc.presionMin, fuerza_objetivo_min_lbf: d.calc.ok ? r4(d.calc.fuerzaMin.lbf) : null,
       fuerza_objetivo_min_kgf: d.calc.ok ? r4(d.calc.fuerzaMin.kgf) : null, fuerza_objetivo_min_n: d.calc.ok ? r4(d.calc.fuerzaMin.N) : null,
@@ -623,8 +623,7 @@
       filaParam('Rubber', esc(nombreRubber(r)) + (r && r.descripcion ? ' · ' + esc(r.descripcion) : '')) +
       filaParam('Largo × ancho', dims) +
       filaParam('Temperatura', temp) +
-      filaParam('Presión', rango, 'destacado') +
-      filaParam('Tipo de presión', d.conf.tipo_presion === 'pendiente' ? faltaTxt('Pendiente de confirmar') : esc(C.TIPOS_PRESION[d.conf.tipo_presion] || d.conf.tipo_presion)) +
+      filaParam('Presión del manómetro', rango, 'destacado') +
       filaParam('Tiempo / secuencia', c.tiempo_texto ? esc(c.tiempo_texto) : faltaTxt('No indicado')) +
       filaParam('Desprendimiento del film', desp) +
       (c.observaciones ? filaParam('Observaciones', esc(c.observaciones)) : '') +
@@ -638,21 +637,20 @@
   function htmlObjetivo(d) {
     var k = d.calc;
     if (!k.ok) {
-      var tit = k.motivos.some(function (m) { return m.codigo === 'tipo-pendiente'; }) ? 'Pendiente de confirmar el tipo de presión' :
-        k.motivos.some(function (m) { return m.codigo === 'aire'; }) ? 'Sin lectura objetivo: presión del manómetro' : 'Sin lectura objetivo: faltan datos';
+      var tit = 'Sin lectura objetivo: faltan datos';
       return '<div class="objetivo bloqueado"><h3>Lectura objetivo del dinamómetro</h3>' +
         aviso('alerta', tit, '<ul>' + k.motivos.filter(function (m) { return m.texto.replace(/\.$/, '') !== tit; }).map(function (m) { return '<li>' + esc(m.texto) + '</li>'; }).join('') + '</ul>' +
           '<p>No hay un valor válido para ajustar. Avisa al administrador del catálogo.</p>') + '</div>';
     }
-    var base = '<p class="objetivo-base">Presión de contacto sobre ' + f(num(d.rubber.largo_cm)) + ' × ' + f(num(d.rubber.ancho_cm)) +
-      ' cm (' + f(k.area.cm2) + ' cm² · ' + f(k.area.in2, 4) + ' in²)</p>';
+    var base = '<p class="objetivo-base">Presión teórica sobre el rubber de ' + f(num(d.rubber.largo_cm)) + ' × ' + f(num(d.rubber.ancho_cm)) + ' cm: <b>' +
+      (k.presionMin === k.presionMax ? '' : f(k.rubberMinPsi) + ' – ') + f(k.rubberMaxPsi) + ' psi</b>. Pistón de ' + C.PISTON_DIAMETRO_MM + ' mm.</p>';
     if (k.presionMin === k.presionMax) {
       return '<div class="objetivo"><h3>Lectura objetivo del dinamómetro</h3>' +
-        grupo('Para ' + f0(k.presionMax) + ' psi (valor único)', fuerzaTiles(k.fuerzaMax, 'Fuerza')) + base + '</div>';
+        grupo('Para ' + f0(k.presionMax) + ' psi en el manómetro (valor único)', fuerzaTiles(k.fuerzaMax, 'Fuerza')) + base + '</div>';
     }
     var fila = function (u, a, b, cls) { return '<div class="mm-u">' + u + '</div><div class="mm-v ' + (cls || '') + '">' + a + '</div><div class="mm-v ' + (cls || '') + '">' + b + '</div>'; };
     return '<div class="objetivo"><h3>Lectura del dinamómetro</h3><div class="mm-tabla">' +
-      '<div></div><div class="mm-cab">Mínima<small>' + f0(k.presionMin) + ' psi</small></div><div class="mm-cab">Máxima<small>' + f0(k.presionMax) + ' psi</small></div>' +
+      '<div></div><div class="mm-cab">Mínima<small>' + f0(k.presionMin) + ' psi manómetro</small></div><div class="mm-cab">Máxima<small>' + f0(k.presionMax) + ' psi manómetro</small></div>' +
       fila('lbf', f(k.fuerzaMin.lbf), f(k.fuerzaMax.lbf), 'mm-principal') + fila('kgf', f(k.fuerzaMin.kgf), f(k.fuerzaMax.kgf)) + fila('N', f(k.fuerzaMin.N), f(k.fuerzaMax.N)) +
       '</div>' + base + '</div>';
   }
@@ -674,12 +672,12 @@
       tile('presion', 'Presión teórica sobre el rubber', f(t.psi), 'psi', f(t.mpaRubber, 3) + ' MPa · ' + f(t.kgfcm2) + ' kgf/cm² · ' + f(t.bar) + ' bar') +
       tile('fuerza', 'Fuerza teórica del pistón', f(t.fuerzaLbf), 'lbf', esc(det)) + '</div>';
     var c = d.conf || {}, min = num(c.presion_min_psi), max = num(c.presion_max_psi);
-    if (c.tipo_presion === 'contacto_rubber' && (min > 0 || max > 0)) {
+    if (min > 0 || max > 0) {
       if (!(min > 0)) min = max; if (!(max > 0)) max = min;
       var rango = min === max ? f0(max) + ' psi' : f0(min) + '–' + f0(max) + ' psi';
-      html += t.psi < min ? aviso('alerta', 'Por debajo del rango aprobado (' + rango + ')', '') :
-        t.psi > max ? aviso('alerta', 'Por encima del rango aprobado (' + rango + ')', '') :
-        aviso('ok', 'Dentro del rango aprobado (' + rango + ')', '');
+      html += t.pnPsi < min ? aviso('alerta', 'Manómetro por debajo del rango aprobado (' + rango + ')', '') :
+        t.pnPsi > max ? aviso('alerta', 'Manómetro por encima del rango aprobado (' + rango + ')', '') :
+        aviso('ok', 'Manómetro dentro del rango aprobado (' + rango + ')', '');
     }
     out.innerHTML = html;
   }
@@ -737,8 +735,7 @@
       'Tela: ' + (d.tela || 'no especificada') + ' · Proveedor: ' + (d.proveedor || '—'),
       'Rubber: ' + nombreRubber(d.rubber) + (num(r.largo_cm) > 0 && num(r.ancho_cm) > 0 ? ' · ' + f(num(r.largo_cm)) + ' × ' + f(num(r.ancho_cm)) + ' cm' : ' · faltan dimensiones'),
       'Temperatura: ' + minMaxTxt(c.temperatura_min, c.temperatura_max, c.temperatura_unidad || '(unidad no indicada)') + (c.temperatura_texto ? ' [original: ' + c.temperatura_texto + ']' : ''),
-      'Presión: ' + minMaxTxt(c.presion_min_psi, c.presion_max_psi, 'psi') + (c.presion_texto ? ' [original: ' + c.presion_texto + ']' : ''),
-      'Tipo de presión: ' + (C.TIPOS_PRESION[c.tipo_presion] || c.tipo_presion),
+      'Presión del manómetro: ' + minMaxTxt(c.presion_min_psi, c.presion_max_psi, 'psi') + (c.presion_texto ? ' [original: ' + c.presion_texto + ']' : ''),
       'Tiempo: ' + (c.tiempo_texto || '—') + ' · Desprendimiento: ' + (c.desprendimiento ? NOMBRE_DESP[c.desprendimiento] : (c.desprendimiento_texto || '—')),
       d.calc.ok ? 'Lectura del dinamómetro: mínima ' + f(d.calc.fuerzaMin.lbf) + ' lbf (' + f(d.calc.fuerzaMin.kgf) + ' kgf, ' + f(d.calc.fuerzaMin.N) + ' N) · máxima ' +
           f(d.calc.fuerzaMax.lbf) + ' lbf (' + f(d.calc.fuerzaMax.kgf) + ' kgf, ' + f(d.calc.fuerzaMax.N) + ' N)'
@@ -779,7 +776,7 @@
     fijarContexto(p, d);
     if ($('#cp-linea').value) { $('#' + p + '-linea').value = $('#cp-linea').value; }
     if (sel.cp) { $('#' + p + '-maq').value = sel.cp.id; elegirMaquina(p, sel.cp); }
-    if (p === 'rp' && d.calc.ok) { $('#s-psi').value = String(d.calc.presionObjetivo); }
+    if (p === 'rp' && d.calc.ok) { $('#s-psi').value = String(C.redondear(d.calc.rubberMaxPsi, 2)); }
     mostrarVista(destino);
     if (p === 'vp') { calcValidacion(); $('#vp-lectura').focus(); toast('Ingresa la lectura del dinamómetro.'); }
     else { previewPrueba(); renderSugerencia(); $('#rp-man').focus(); toast('Ingresa el manómetro y la fuerza medida.'); }
@@ -818,9 +815,9 @@
       v > mx ? aviso('alerta', 'Por encima del máximo', 'Sobran ' + f(v - mx) + ' lbf respecto a la lectura máxima.') :
       aviso('ok', 'Dentro del rango del catálogo', 'La lectura está entre la mínima y la máxima.');
     return grupo('Comparación con el rango del catálogo',
-      tile('fuerza', 'Mínima', f(mn), 'lbf', minMaxTxt(x.ctx.presion_objetivo_min_psi, x.ctx.presion_objetivo_min_psi, 'psi')) +
-      tile('fuerza principal', 'Medido', f(v), 'lbf', f(r.presion.psi) + ' psi') +
-      tile('fuerza', 'Máxima', f(mx), 'lbf', minMaxTxt(x.ctx.presion_objetivo_psi, x.ctx.presion_objetivo_psi, 'psi'))) + est;
+      tile('fuerza', 'Mínima', f(mn), 'lbf', minMaxTxt(x.ctx.presion_objetivo_min_psi, x.ctx.presion_objetivo_min_psi, 'psi manómetro')) +
+      tile('fuerza principal', 'Medido', f(v), 'lbf', f(r.presion.psi) + ' psi sobre el rubber') +
+      tile('fuerza', 'Máxima', f(mx), 'lbf', minMaxTxt(x.ctx.presion_objetivo_psi, x.ctx.presion_objetivo_psi, 'psi manómetro'))) + est;
   }
   /** Muestra el cálculo paso a paso para poder revisarlo a mano en planta. */
   function htmlFormula(l, a, x, u, r) {
@@ -893,7 +890,7 @@
       contexto.rp = contexto.vp;
       $('#rp-contexto').innerHTML = htmlContexto('rp');
       $('#rp-largo').readOnly = true; $('#rp-ancho').readOnly = true;
-      if (contexto.vp.ctx.presion_objetivo_psi) $('#s-psi').value = String(contexto.vp.ctx.presion_objetivo_psi);
+      if (contexto.vp.ctx.fuerza_objetivo_lbf) $('#s-psi').value = String(C.redondear(C.presionPsi(contexto.vp.ctx.fuerza_objetivo_lbf, contexto.vp.largo, contexto.vp.ancho), 2));
     }
     $('#rp-largo').value = String(ultimaValidacion.l);
     $('#rp-ancho').value = String(ultimaValidacion.a);
@@ -1195,7 +1192,7 @@
     temperatura: 'Temperatura', temperatura_unidad: 'Unidad temperatura', tiempo_s: 'Tiempo de aplicación (s)',
     configuracion_id: 'ID configuración', configuracion_version: 'Versión configuración', cliente: 'Cliente', accesorio_codigo: 'Código accesorio',
     accesorio_referencia: 'Referencia accesorio', tela: 'Tipo de tela', proveedor: 'Proveedor', rubber: 'Rubber / molde',
-    presion_rango: 'Rango de presión (original)', presion_objetivo_psi: 'Presión máxima (psi)', tipo_presion: 'Tipo de presión',
+    presion_rango: 'Rango de presión (original)', presion_objetivo_psi: 'Presión máxima (psi)',
     fuerza_objetivo_lbf: 'Fuerza máxima (lbf)', fuerza_objetivo_kgf: 'Fuerza máxima (kgf)', fuerza_objetivo_n: 'Fuerza máxima (N)',
     parametros: 'Parámetros usados (copia)', presion_objetivo_min_psi: 'Presión mínima (psi)',
     fuerza_objetivo_min_lbf: 'Fuerza mínima (lbf)', fuerza_objetivo_min_kgf: 'Fuerza mínima (kgf)', fuerza_objetivo_min_n: 'Fuerza mínima (N)'
@@ -1321,15 +1318,14 @@
     if (c === 'fecha') return String(v).slice(0, 10);
     if (c === 'fuerza_total_plancha') return v ? 'Sí' : 'No';
     if (c === 'manometro_unidad') return NOMBRE_PRES[v] || v;
-    if (c === 'tipo_presion') return C.TIPOS_PRESION[v] || v;
     if (typeof v === 'object') return JSON.stringify(v);
     if (typeof v === 'number') return C.redondear(v, c === 'area_in2' ? 4 : 2);
     return v;
   }
   function filasExport(tabla, lista) {
-    var cols = DB.TABLAS[tabla].columnas.filter(function (c) { return c !== 'id'; }).concat(['id']);
+    var cols = DB.TABLAS[tabla].columnas.filter(function (c) { return c !== 'id' && c !== 'tipo_presion'; }).concat(['id']);
     var orden = ['fecha', 'maquina_serie', 'linea_operacion', 'cliente', 'accesorio_codigo', 'accesorio_referencia', 'tela', 'proveedor', 'rubber',
-      'presion_rango', 'presion_objetivo_min_psi', 'presion_objetivo_psi', 'fuerza_objetivo_min_lbf', 'fuerza_objetivo_lbf', 'tipo_presion', 'maquina_linea', 'maquina_estacion', 'maquina_qr', 'maquina_asset'];
+      'presion_rango', 'presion_objetivo_min_psi', 'presion_objetivo_psi', 'fuerza_objetivo_min_lbf', 'fuerza_objetivo_lbf', 'maquina_linea', 'maquina_estacion', 'maquina_qr', 'maquina_asset'];
     cols = orden.concat(cols.filter(function (c) { return orden.indexOf(c) < 0; }));
     return [cols.map(function (c) { return ETIQUETAS[c] || c; })].concat(lista.map(function (r) {
       return cols.map(function (c) { return valorExport(c, r[c]); });
