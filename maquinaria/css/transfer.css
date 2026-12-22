@@ -326,3 +326,11 @@
 @keyframes voz-pulso { 50% { box-shadow: 0 0 0 7px rgba(179, 38, 30, .25); } }
 @media (prefers-reduced-motion: reduce) { .tr .btn-voz.grabando { animation: none; } }
 @media (max-width: 600px) { .tr .barra-lista { grid-template-columns: minmax(0, 1fr); } }
+.tr .combo-voz { position: relative; }
+.tr .combo-voz input { padding-right: 104px; }
+.tr .combo-voz .btn { position: absolute; top: 5px; bottom: 5px; width: 46px; min-height: 0; padding: 0; display: grid; place-items: center; border-color: transparent; background: transparent; color: inherit; }
+.tr .combo-voz .btn svg { width: 24px; height: 24px; }
+.tr .combo-voz .btn-flecha { right: 52px; }
+.tr .combo-voz .btn-voz { right: 5px; }
+.tr .combo-voz .btn-voz.grabando { background: #B3261E; color: #fff; }
+.tr #cp-encontradas { max-height: 60vh; overflow-y: auto; }
