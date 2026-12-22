@@ -16,13 +16,13 @@
   var imp = null;          // estado de la importación en curso
 
   var NOMBRE_DESP = { frio: 'En frío', caliente: 'En caliente', otro: 'Otra instrucción' };
-  var SELLO = { id: 1, version: 1, creado: 1, creado_por: 1, modificado: 1, modificado_por: 1, clave_import: 1 };
+  var SELLO = { id: 1, version: 1, creado: 1, creado_por: 1, modificado: 1, modificado_por: 1, clave_import: 1, tipo_presion: 1 };
   var ETQ = {
     nombre: 'Nombre', activo: 'Activo', codigo: 'Código', descripcion: 'Descripción', imagen: 'Imagen', imagenes_extra: 'Imágenes adicionales',
     cliente_id: 'Cliente', tipo: 'Tipo', largo_cm: 'Largo (cm)', ancho_cm: 'Ancho (cm)', accesorio_id: 'Referencia', tela_id: 'Tela',
     rubber_id: 'Rubber', proveedor_id: 'Proveedor', temperatura_texto: 'Temperatura (texto original)', temperatura_min: 'Temp. mínima',
     temperatura_max: 'Temp. máxima', temperatura_unidad: 'Unidad de temperatura', presion_texto: 'Presión (texto original)',
-    presion_min_psi: 'Presión mínima (psi)', presion_max_psi: 'Presión máxima (psi)', tipo_presion: 'Tipo de presión',
+    presion_min_psi: 'Presión mínima (psi)', presion_max_psi: 'Presión máxima (psi)',
     tiempo_texto: 'Tiempo / secuencia', desprendimiento: 'Desprendimiento', desprendimiento_texto: 'Desprendimiento (texto original)',
     observaciones: 'Observaciones', pruebas_internas: 'Pruebas internas', fecha_texto: 'Fecha (texto original)', fecha: 'Fecha',
     origen: 'Origen', estado: 'Estado'
@@ -64,7 +64,6 @@
     if (!c.rubber_id) l.push('rubber');
     else if (!(num(r && r.largo_cm) > 0 && num(r && r.ancho_cm) > 0)) l.push('dimensiones del rubber');
     if (!(num(c.presion_max_psi) > 0)) l.push('presión');
-    if (c.tipo_presion === 'pendiente') l.push('tipo de presión');
     if (!c.tela_id) l.push('tela');
     if (c.temperatura_texto && !c.temperatura_unidad) l.push('unidad de temperatura');
     return l;
@@ -240,12 +239,12 @@
       h += campo('accesorio_id', 'Referencia del accesorio', selectHTML('accesorio_id', opciones('cat_accesorios', x.accesorio_id, 'Selecciona…', function (y) { return y.cliente_id === cli; })));
       h += campo('tela_id', 'Tipo de tela', selectHTML('tela_id', opciones('cat_telas', x.tela_id, 'No especificada')));
       h += campo('rubber_id', 'Rubber o molde', selectHTML('rubber_id', opcionesRubber(x.rubber_id, cli)));
+      h += '<div id="cf-medidas" hidden><div class="fila-2">' + campo('largo_cm', 'Largo del rubber (cm)', numero('largo_cm', '')) + campo('ancho_cm', 'Ancho del rubber (cm)', numero('ancho_cm', '')) + '</div>' +
+        '<p class="ayuda" id="cf-medidas-nota"></p></div>';
       h += campo('proveedor_id', 'Proveedor', selectHTML('proveedor_id', opciones('cat_proveedores', x.proveedor_id, 'No indicado')));
-      h += '<h3>Presión</h3>';
+      h += '<h3>Presión del manómetro</h3>';
       h += campo('presion_texto', 'Presión según proveedor (texto original)', txt('presion_texto', x.presion_texto, ' placeholder="Ej. 20-30 psi"'), 'Al escribir un número o rango se completan mínimo y máximo.');
       h += '<div class="fila-2">' + campo('presion_min_psi', 'Mínima (psi)', numero('presion_min_psi', x.presion_min_psi)) + campo('presion_max_psi', 'Máxima (psi)', numero('presion_max_psi', x.presion_max_psi)) + '</div>';
-      h += campo('tipo_presion', '¿Qué representa esta presión?', lista('tipo_presion', [['pendiente', 'Pendiente de confirmar'], ['contacto_rubber', 'Presión de contacto sobre el rubber'], ['aire_manometro', 'Presión del aire del manómetro']], x.tipo_presion || 'pendiente'),
-        'Solo con "contacto sobre el rubber" se calcula la lectura objetivo del dinamómetro.');
       h += '<h3>Instrucciones de aplicación</h3>';
       h += campo('temperatura_texto', 'Temperatura (texto original)', txt('temperatura_texto', x.temperatura_texto, ' placeholder="Ej. 155-160"'));
       h += '<div class="fila-3">' + campo('temperatura_min', 'Mínima', numero('temperatura_min', x.temperatura_min)) + campo('temperatura_max', 'Máxima', numero('temperatura_max', x.temperatura_max)) +
@@ -310,11 +309,40 @@
     return x;
   }
 
+  // Medidas del rubber dentro del formulario de parámetros (se guardan en el rubber, no en la configuración)
+  function mostrarMedidas() {
+    var r = porId('cat_rubbers')[valor('rubber_id')];
+    $('#cf-medidas').hidden = !r;
+    $('#cf-largo_cm').value = r && num(r.largo_cm) > 0 ? num(r.largo_cm) : '';
+    $('#cf-ancho_cm').value = r && num(r.ancho_cm) > 0 ? num(r.ancho_cm) : '';
+    if (!r) return;
+    var otras = cat().cat_configuraciones.filter(function (c) { return c.rubber_id === r.id && c.id !== edicion.fila.id; }).length;
+    $('#cf-medidas-nota').textContent = 'Área efectiva de contacto, en centímetros (45 mm = 4.5 cm).' +
+      (otras ? ' Este rubber se usa en ' + otras + (otras === 1 ? ' configuración más' : ' configuraciones más') + ': el cambio también se aplica ahí.' : '');
+  }
+  /** Rubber elegido con las medidas escritas en el formulario; null si no hay rubber. */
+  function rubberConMedidas() {
+    var r = porId('cat_rubbers')[valor('rubber_id')];
+    return r ? Object.assign({}, r, { largo_cm: numOpc('largo_cm'), ancho_cm: numOpc('ancho_cm') }) : null;
+  }
+  /** Rubber por guardar, o null si las medidas no cambiaron. */
+  function rubberPorGuardar() {
+    var n = rubberConMedidas();
+    if (!n) return null;
+    var r = porId('cat_rubbers')[n.id];
+    if ((num(r.largo_cm) || null) === (n.largo_cm || null) && (num(r.ancho_cm) || null) === (n.ancho_cm || null) && n.largo_cm !== 0 && n.ancho_cm !== 0) return null;
+    if ((n.largo_cm === null) !== (n.ancho_cm === null)) throw new Error('Escribe el largo y el ancho del rubber (los dos).');
+    var err = DB.validarCat('cat_rubbers', n);
+    if (err) throw new Error(err);
+    return n;
+  }
+
   function prepararFormConfig() {
     var selCli = $('#cf-cliente_sel');
     selCli.addEventListener('change', function () {
       $('#cf-accesorio_id').innerHTML = opciones('cat_accesorios', null, 'Selecciona…', function (y) { return y.cliente_id === selCli.value; });
       $('#cf-rubber_id').innerHTML = opcionesRubber($('#cf-rubber_id').value, selCli.value);
+      mostrarMedidas();
       revisarConfig();
     });
     var auto = function (texto, min, max) {
@@ -330,7 +358,9 @@
       var r = C.parseRango(this.value);
       if (r && (r.unidad === '°C' || r.unidad === '°F')) $('#cf-temperatura_unidad').value = r.unidad;
     });
-    ['accesorio_id', 'tela_id', 'rubber_id', 'presion_min_psi', 'presion_max_psi', 'tipo_presion', 'estado', 'temperatura_unidad'].forEach(function (k) {
+    $('#cf-rubber_id').addEventListener('change', mostrarMedidas);
+    mostrarMedidas();
+    ['accesorio_id', 'tela_id', 'rubber_id', 'largo_cm', 'ancho_cm', 'presion_min_psi', 'presion_max_psi', 'estado', 'temperatura_unidad'].forEach(function (k) {
       $('#cf-' + k).addEventListener($('#cf-' + k).tagName === 'SELECT' ? 'change' : 'input', revisarConfig);
     });
     revisarConfig();
@@ -338,9 +368,8 @@
   function revisarConfig() {
     var out = $('#cf-revision');
     if (!out) return;
-    var x;
-    try { x = leerForm(); } catch (e) { out.innerHTML = U.aviso('alerta', 'Revisa los números', esc(e.message)); return; }
-    var r = porId('cat_rubbers')[x.rubber_id];
+    var x, r;
+    try { x = leerForm(); r = rubberConMedidas(); } catch (e) { out.innerHTML = U.aviso('alerta', 'Revisa los números', esc(e.message)); return; }
     var k = C.fuerzaObjetivo(x, r || {});
     var faltaAprobar = [];
     if (!x.accesorio_id) faltaAprobar.push('referencia');
@@ -359,12 +388,13 @@
   async function guardarForm(ev) {
     ev.preventDefault();
     var msg = $('#cat-msg'), b = $('#cat-guardar');
-    var x;
-    try { x = leerForm(); } catch (e) { msg.textContent = e.message; msg.className = 'msg err'; return; }
+    var x, rub = null;
+    try { x = leerForm(); if (edicion.tabla === 'cat_configuraciones') rub = rubberPorGuardar(); } catch (e) { msg.textContent = e.message; msg.className = 'msg err'; return; }
     var err = DB.validarCat(edicion.tabla, Object.assign({ activo: true }, x));
     if (err) { msg.textContent = err; msg.className = 'msg err'; return; }
     b.disabled = true; msg.textContent = 'Guardando…'; msg.className = 'msg';
     try {
+      if (rub) await DB.catGuardar('cat_rubbers', rub);
       await DB.catGuardar(edicion.tabla, x);
       U.cerrarDialogo($('#dlg-cat'));
       U.toast('Guardado');
@@ -427,7 +457,6 @@
     if (v === null || v === undefined || v === '') return '—';
     if (k === 'activo') return v ? 'Sí' : 'No';
     if (/_id$/.test(k)) { var t = { cliente_id: 'cat_clientes', accesorio_id: 'cat_accesorios', tela_id: 'cat_telas', rubber_id: 'cat_rubbers', proveedor_id: 'cat_proveedores' }[k]; return t ? nombreDe(t, v) : v; }
-    if (k === 'tipo_presion') return C.TIPOS_PRESION[v] || v;
     if (k === 'desprendimiento') return NOMBRE_DESP[v] || v;
     if (Array.isArray(v)) return v.length + ' imagen(es)';
     return String(v);
@@ -462,7 +491,7 @@
     if (imp && imp.plan) { renderVistaPrevia(); return; }
     p.innerHTML = '<div class="card"><h3>Importar "Parámetros de trims" (.xlsx)</h3>' +
       '<p class="ayuda">Se lee el archivo en este dispositivo y se muestra una vista previa. No se guarda nada hasta que confirmes. ' +
-      'Las configuraciones nuevas entran como <b>pendientes de validar</b> y con el tipo de presión <b>pendiente de confirmar</b>. Importar de nuevo el mismo archivo no duplica registros.</p>' +
+      'Las configuraciones nuevas entran como <b>pendientes de validar</b>. Importar de nuevo el mismo archivo no duplica registros.</p>' +
       '<div class="campo"><label for="imp-unidad">Unidad de las temperaturas que no indican unidad</label><select id="imp-unidad">' +
       [['°C', '°C (grados Celsius)'], ['°F', '°F (grados Fahrenheit)'], ['', 'Dejar pendiente']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === unidadTemp ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') +
       '</select></div>' +
