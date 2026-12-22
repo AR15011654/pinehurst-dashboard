@@ -608,6 +608,12 @@
   function filaParam(etq, valor, cls) { return '<div class="param' + (cls ? ' ' + cls : '') + '"><dt>' + etq + '</dt><dd>' + valor + '</dd></div>'; }
   function faltaTxt(t) { return '<span class="falta">' + esc(t) + '</span>'; }
 
+  /** El tiempo del catálogo es en segundos: "15" → "15 segundos". Si el texto ya trae palabras (secuencias), se deja igual. */
+  function tiempoTxt(t) {
+    var s = String(t === null || t === undefined ? '' : t).trim();
+    return /^\d+([.,]\d+)?(\s*(-+|–|—|a)\s*\d+([.,]\d+)?)?$/i.test(s) ? s + (/^1$/.test(s) ? ' segundo' : ' segundos') : s;
+  }
+
   function htmlParametros(d) {
     var c = d.conf, r = d.rubber;
     var tmm = minMaxHTML(c.temperatura_min, c.temperatura_max, c.temperatura_unidad);
@@ -632,7 +638,7 @@
       filaParam('Largo × ancho', dims) +
       filaParam('Temperatura', temp) +
       filaParam('Presión del manómetro', rango, 'destacado') +
-      filaParam('Tiempo / secuencia', c.tiempo_texto ? esc(c.tiempo_texto) : faltaTxt('No indicado')) +
+      filaParam('Tiempo / secuencia', c.tiempo_texto ? esc(tiempoTxt(c.tiempo_texto)) : faltaTxt('No indicado')) +
       filaParam('Desprendimiento del film', desp) +
       (c.observaciones ? filaParam('Observaciones', esc(c.observaciones)) : '') +
       (orig.length ? filaParam('Texto original', '<small>' + orig.join(' · ') + '</small>') : '') +
@@ -704,7 +710,7 @@
       'Rubber: ' + nombreRubber(d.rubber) + (num(r.largo_cm) > 0 && num(r.ancho_cm) > 0 ? ' · ' + f(num(r.largo_cm)) + ' × ' + f(num(r.ancho_cm)) + ' cm' : ' · faltan dimensiones'),
       'Temperatura: ' + minMaxTxt(c.temperatura_min, c.temperatura_max, c.temperatura_unidad || '(unidad no indicada)') + (c.temperatura_texto ? ' [original: ' + c.temperatura_texto + ']' : ''),
       'Presión del manómetro: ' + minMaxTxt(c.presion_min_psi, c.presion_max_psi, 'psi') + (c.presion_texto ? ' [original: ' + c.presion_texto + ']' : ''),
-      'Tiempo: ' + (c.tiempo_texto || '—') + ' · Desprendimiento: ' + (c.desprendimiento ? NOMBRE_DESP[c.desprendimiento] : (c.desprendimiento_texto || '—')),
+      'Tiempo: ' + (tiempoTxt(c.tiempo_texto) || '—') + ' · Desprendimiento: ' + (c.desprendimiento ? NOMBRE_DESP[c.desprendimiento] : (c.desprendimiento_texto || '—')),
       'Configuración v' + (c.version || 1) + '.'
     ].join('\n');
   }
