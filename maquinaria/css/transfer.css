@@ -318,3 +318,11 @@
 /* Recuadros "Sin imagen" en pantalla oscura */
 :root[data-tema="oscuro"] .tr .img-vacia, :root[data-tema="oscuro"] .tr .img-vacia.img-grande,
 :root[data-tema="oscuro"] .tr .img-vacia.opc-img, :root[data-tema="oscuro"] .tr .img-vacia.thumb { background: var(--bg); }
+/* Búsqueda por voz */
+.tr .voz-fila { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.tr .btn-voz { width: 54px; min-height: 50px; padding: 0; display: grid; place-items: center; }
+.tr .btn-voz svg { width: 24px; height: 24px; }
+.tr .btn-voz.grabando { background: #B3261E; border-color: #B3261E; color: #fff; animation: voz-pulso 1.2s ease-in-out infinite; }
+@keyframes voz-pulso { 50% { box-shadow: 0 0 0 7px rgba(179, 38, 30, .25); } }
+@media (prefers-reduced-motion: reduce) { .tr .btn-voz.grabando { animation: none; } }
+@media (max-width: 600px) { .tr .barra-lista { grid-template-columns: minmax(0, 1fr); } }
