@@ -247,7 +247,7 @@
       h += campo('temperatura_texto', 'Temperatura (texto original)', txt('temperatura_texto', x.temperatura_texto, ' placeholder="Ej. 155-160"'));
       h += '<div class="fila-3">' + campo('temperatura_min', 'Mínima', numero('temperatura_min', x.temperatura_min)) + campo('temperatura_max', 'Máxima', numero('temperatura_max', x.temperatura_max)) +
         campo('temperatura_unidad', 'Unidad', lista('temperatura_unidad', [['', 'Sin indicar'], ['°C', '°C'], ['°F', '°F']], x.temperatura_unidad)) + '</div>';
-      h += campo('tiempo_texto', 'Tiempo o secuencia de aplicación', area('tiempo_texto', x.tiempo_texto), 'Se muestra tal cual; no se convierte en un único tiempo.');
+      h += campo('tiempo_texto', 'Tiempo o secuencia de aplicación (segundos)', area('tiempo_texto', x.tiempo_texto), 'Si escribes solo el número (15 o 10-15), el técnico verá "15 segundos". Una secuencia con texto se muestra tal cual.');
       h += '<div class="fila-2">' + campo('desprendimiento', 'Desprendimiento del film', lista('desprendimiento', [['', 'Sin indicar'], ['frio', 'En frío'], ['caliente', 'En caliente'], ['otro', 'Otra instrucción']], x.desprendimiento)) +
         campo('desprendimiento_texto', 'Texto original', txt('desprendimiento_texto', x.desprendimiento_texto)) + '</div>';
       h += campo('observaciones', 'Observaciones del proveedor / de aplicación', area('observaciones', x.observaciones));
