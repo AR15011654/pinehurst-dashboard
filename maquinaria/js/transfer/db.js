@@ -22,7 +22,7 @@
 
   var TABLAS = {
     calculo_presion: {
-      nombre: 'Cálculo de presión',
+      nombre: 'Parámetros',
       columnas: COMUNES.concat(['presion_deseada_psi', 'fuerza_lbf', 'fuerza_kgf', 'fuerza_n', 'capacidad_celda', 'observaciones'])
     },
     validacion_presion: {
