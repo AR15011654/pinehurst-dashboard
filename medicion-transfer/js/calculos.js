@@ -90,7 +90,7 @@
 
 
   // ---------------------------------------------------------------
-  // Catálogo: rangos de presión y lectura objetivo del dinamómetro
+  // Catálogo: rangos de presión del proveedor
   // ---------------------------------------------------------------
   var NUM = '(\\d+(?:[.,]\\d+)?)';
   var RE_RANGO = new RegExp('^' + NUM + '(?:\\s*(?:-+|–|—|\\ba\\b|\\bal\\b|\\bto\\b)\\s*' + NUM + ')?\\s*' +
@@ -123,36 +123,6 @@
     if (esPositivo(maxPsi)) return maxPsi;
     if (esPositivo(minPsi)) return minPsi;
     return null;
-  }
-
-  /**
-   * Lectura objetivo del dinamómetro para una configuración del catálogo.
-   * conf: { presion_min_psi, presion_max_psi }   rubber: { largo_cm, ancho_cm }
-   * La presión del catálogo es SIEMPRE la del manómetro (aire). Fuerza = Pn × área del pistón (fuerzaTeoricaPiston).
-   * Presión teórica sobre el rubber = fuerza ÷ área del rubber.
-   * Devuelve { ok, motivos: [{codigo, texto}], presionObjetivo (= máximo), presionMin, presionMax, area, fuerza (= fuerzaMax),
-   *            fuerzaMin, fuerzaMax, rubberMinPsi, rubberMaxPsi }.
-   */
-  function fuerzaObjetivo(conf, rubber) {
-    conf = conf || {}; rubber = rubber || {};
-    var motivos = [];
-    var obj = presionObjetivo(Number(conf.presion_min_psi), Number(conf.presion_max_psi));
-    var l = Number(rubber.largo_cm), a = Number(rubber.ancho_cm);
-    if (obj === null) motivos.push({ codigo: 'sin-presion', texto: 'Falta el rango de presión en el catálogo.' });
-    if (!esPositivo(l) || !esPositivo(a)) motivos.push({ codigo: 'sin-dimensiones', texto: 'Faltan el largo y el ancho del rubber en el catálogo.' });
-    var pmin = esPositivo(Number(conf.presion_min_psi)) ? Number(conf.presion_min_psi) : obj;
-    if (obj !== null && pmin > obj) pmin = obj;
-    var res = { ok: motivos.length === 0, motivos: motivos, presionObjetivo: obj, presionMin: obj === null ? null : pmin, presionMax: obj,
-      area: null, fuerza: null, fuerzaMin: null, fuerzaMax: null, rubberMinPsi: null, rubberMaxPsi: null };
-    if (esPositivo(l) && esPositivo(a)) res.area = areaRect(l, a);
-    if (res.ok) {
-      res.fuerzaMin = fuerzaDesdeLbf(fuerzaTeoricaPiston(pmin).lbf);  // mínimo del rango
-      res.fuerzaMax = fuerzaDesdeLbf(fuerzaTeoricaPiston(obj).lbf);   // máximo del rango (valor de referencia)
-      res.fuerza = res.fuerzaMax;
-      res.rubberMinPsi = presionPsi(res.fuerzaMin.lbf, l, a);
-      res.rubberMaxPsi = presionPsi(res.fuerzaMax.lbf, l, a);
-    }
-    return res;
   }
 
   /**
@@ -222,38 +192,6 @@
     return norm(reg.maquina) + '|' + Number(reg.largo).toFixed(2) + 'x' + Number(reg.ancho).toFixed(2) + '|' + norm(reg.montaje);
   }
 
-  /**
-   * Fuerza teórica del pistón (apartado informativo, no se guarda en los registros).
-   * F (lbf) = Pn × π × D² ÷ (4 × 645.16)
-   * Pn: presión neumática del manómetro (psi) · D: diámetro del pistón (mm, 65 por defecto)
-   * 645.16 = mm² por in². Supone presión sobre toda el área del pistón y cámara opuesta descargada;
-   * no incluye el peso de la plancha ni las pérdidas por fricción.
-   */
-  var PISTON_DIAMETRO_MM = 65;
-  var PI_PISTON = 3.14159265;
-  function fuerzaTeoricaPiston(pnPsi, diametroMm) {
-    var d = diametroMm === undefined ? PISTON_DIAMETRO_MM : diametroMm;
-    var areaMm2 = PI_PISTON * d * d / 4;
-    var areaIn2 = areaMm2 / 645.16;
-    return { diametroMm: d, areaMm2: areaMm2, areaIn2: areaIn2, pnPsi: pnPsi, lbf: pnPsi * PI_PISTON * d * d / (4 * 645.16) };
-  }
-
-  /**
-   * Presión teórica sobre el rubber a partir de la presión del manómetro en MPa (v3.3, informativo; no se guarda).
-   * Pn (psi) = MPa × 145.0377 · F (lbf) = Pn × π × D² ÷ (4 × 645.16) · P (psi) = F × 645.16 ÷ (L × A), L y A en mm.
-   * Equivale a P = Pn × área del pistón ÷ área del rubber.
-   */
-  var PSI_POR_MPA = 145.0377;
-  function presionTeoricaRubber(mpa, largoMm, anchoMm, diametroMm) {
-    var pn = mpa * PSI_POR_MPA;
-    var pis = fuerzaTeoricaPiston(pn, diametroMm);
-    var areaRubberMm2 = largoMm * anchoMm;
-    var psi = pis.lbf * 645.16 / areaRubberMm2;
-    var p = presionDesdePsi(psi);
-    return { mpa: mpa, pnPsi: pn, fuerzaLbf: pis.lbf, areaPistonMm2: pis.areaMm2, areaRubberMm2: areaRubberMm2,
-      diametroMm: pis.diametroMm, psi: psi, mpaRubber: psi / PSI_POR_MPA, kgfcm2: p.kgfcm2, bar: p.bar };
-  }
-
   /** Redondeo numérico (solo para mostrar o exportar). */
   function redondear(v, d) {
     d = d === undefined ? 2 : d;
@@ -277,9 +215,7 @@
     tablaEquivalencias: tablaEquivalencias, regresionLineal: regresionLineal,
     sugerirManometro: sugerirManometro, claveGrupo: claveGrupo,
     redondear: redondear, formatear: formatear,
-    parseRango: parseRango, presionObjetivo: presionObjetivo, fuerzaObjetivo: fuerzaObjetivo,
-    fuerzaTeoricaPiston: fuerzaTeoricaPiston, PISTON_DIAMETRO_MM: PISTON_DIAMETRO_MM,
-    presionTeoricaRubber: presionTeoricaRubber, PSI_POR_MPA: PSI_POR_MPA
+    parseRango: parseRango, presionObjetivo: presionObjetivo
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
