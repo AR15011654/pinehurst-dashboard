@@ -551,7 +551,7 @@
         var it = poner('cat_configuraciones', clave, datos, function (x) {
           return x.activo && x.accesorio_id === acc.fila.id && (x.tela_id || null) === (tela ? tela.fila.id : null) && (x.rubber_id || null) === (rub ? rub.fila.id : null);
         }, { origenFila: r, telaNombre: telaNombre });
-        if (it.estado === 'nuevo') { it.fila.estado = 'pendiente'; it.fila.tipo_presion = 'pendiente'; }
+        if (it.estado === 'nuevo') it.fila.estado = 'pendiente';
         // "origen" solo informa; no cuenta como cambio de parámetros
         it.cambios = it.cambios.filter(function (c) { return c.campo !== 'origen'; });
         if (it.estado === 'cambio' && !it.cambios.length) it.estado = 'igual';
